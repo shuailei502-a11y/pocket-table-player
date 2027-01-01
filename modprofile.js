@@ -207,7 +207,8 @@ do
         if G.STATE~=G.STATES.SELECTING_HAND or not G.STATE_COMPLETE or G.OVERLAY_MENU or G.OVERLAY_TUTORIAL
             or not G.hand or G.screenwipe or G.SETTINGS.paused or not G.HUD or G.achievement_notification
             or ctl.locked or ctl.is_cursor_down or ctl.L_cursor_queue or ctl.dragging.target or ctl.focused.target
-            or G.deck_preview or #G.hand.highlighted>0 or G.SETTINGS.screenshake~=0 then
+            or G.deck_preview or #G.hand.highlighted>0 or G.ROOM.T.r~=0
+            or G.ROOM.T.x~=G.ROOM_ORIG.x or G.ROOM.T.y~=G.ROOM_ORIG.y then
             if previous then __pocketWake() end
             return 0
         end
@@ -327,26 +328,37 @@ end
   if G.FILE_HANDLER then G.FILE_HANDLER.force=true end`);
        break;
     case 'functions/common_events.lua':
+       // Restore impacts once for profiles silenced by the old mobile build.
+       // A later choice of zero, or the accessibility option, stays in force.
        edit(/function update_canvas_juice\(dt\)/g,`$&
-    if G.SETTINGS and not G.SETTINGS.pocket_quiet_v1 then
-        G.SETTINGS.screenshake=0
-        G.SETTINGS.pocket_quiet_v1=true
-    end`);
+    local options=G.SETTINGS
+    if not options.pocket_motion_v2 then
+        if not options.reduced_motion and (type(options.screenshake)~="number"
+           or (options.pocket_quiet_v1 and options.screenshake==0)) then
+            options.screenshake=30
+        end
+        options.pocket_motion_v2=true
+    end
+    G.ROOM.jiggle=math.max(0,math.min(2.5,G.ROOM.jiggle or 0))`);
+       // In the low range, ease all the way back to a stationary table
+       // between impacts. Higher settings retain the native continuous sway.
+       edit(/if shake_amt < 0\.05 then shake_amt = 0 end/g,`if options.screenshake<=30 then
+        shake_amt=shake_amt*math.min(1,G.ROOM.jiggle*4)
+    end
+    $&`);
        break;
     case 'cardarea.lua':
-       // Remove idle bobbing only. The fan, selection height, rank order,
-       // drag targets and animation clock remain the game's own.
-       edit(/\(G\.SETTINGS\.reduced_motion and 0 or 1\)\*0\.\d+\*math\.sin\([^()]*G\.TIMERS\.REAL[^()]*\)/g,'0',11);
+       // Native per-card motion uses real time, independently of game speed.
+       // Soften the amplitude while retaining each card's phase and fan.
+       edit(/\(G\.SETTINGS\.reduced_motion and 0 or 1\)(?=\*0\.\d+\*math\.sin\([^()]*G\.TIMERS\.REAL)/g,
+         '(G.SETTINGS.reduced_motion and 0 or 0.8)',11);
        edit(/15\*G\.real_dt/g,'math.min(1,15*G.real_dt)',2);
        break;
     case 'card.lua':
-       edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = 0.07');
-       edit(/elseif self\.ambient_tilt then[\s\S]*?self\.tilt_var\.amt = self\.ambient_tilt[^\n]*/g,'else self.tilt_var.amt=0');
-       break;
     case 'Mods/smods-26.1223.0/src/card_draw.lua':
-       // Steamodded replaces Card:draw, including its tilt calculation.
-       edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = 0.07');
-       edit(/elseif self\.ambient_tilt then[\s\S]*?self\.tilt_var\.amt = self\.ambient_tilt[^\r\n]*/g,'else self.tilt_var.amt=0');
+       // Apply the same gentle tilt with and without Steamodded.
+       edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = G.SETTINGS.reduced_motion and 0 or 0.16');
+       if(name==='card.lua')break;
        if(highFrame){
           edit(/^function Card:draw\(layer\)/gm,`local pocketCheck = SMODS.DrawStep.check_conditions
 local pocketDrawFrame, pocketSteps, pocketKeys, pocketCount, pocketOnlyShadow
