@@ -49,7 +49,34 @@ button:disabled{cursor:default;filter:saturate(.4);opacity:.58}
 button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0004,0 1px var(--ink)}
 .actions{padding-bottom:4px}.actions button{flex:1}#play,#pick:not(.alt),.danger{background:#d94940;box-shadow:inset 0 3px #ff8364,0 4px #8a2f34,0 5px var(--ink)}
 #play,#pick:not(.alt){font-size:1.12em}
-#back{position:absolute;right:max(8px,env(safe-area-inset-right),var(--end-gap,0px));top:max(6px,env(safe-area-inset-top));opacity:.65;z-index:2;font-size:12px;min-height:30px;padding:5px 10px}
+/* The rotated table's right edge maps to the phone's bottom edge.
+   Keep the gutter transparent to card dragging, including around the FPS chip. */
+#table{container-type:size;--safe-end:env(safe-area-inset-right,0px);--safe-top:env(safe-area-inset-top,0px)}
+:root[data-portrait] #table{--safe-end:env(safe-area-inset-bottom,0px);--safe-top:env(safe-area-inset-right,0px)}
+.game-tools{
+ --edge:calc(max(var(--safe-end),var(--end-gap,0px)) + clamp(11px,calc(var(--short) * .035),18px));
+ --room:calc(var(--long) * .5 - var(--short) * .77 - var(--edge) - 3px);
+ --slot:clamp(44px,var(--room),68px);
+ position:absolute;z-index:2;right:var(--edge);top:calc(var(--safe-top) + clamp(12px,3.8%,20px));
+ width:var(--slot);display:flex;flex-direction:column;align-items:center;gap:9px;
+ user-select:none;-webkit-user-select:none;pointer-events:none
+}
+.game-tools button{
+ pointer-events:auto;min-height:44px;width:100%;padding:0;letter-spacing:0;
+ font-size:clamp(14px,calc(var(--slot) / 3.07),17px);font-weight:900;
+ color:#fffae8;background:#176790;border-radius:6px;
+ box-shadow:inset 0 3px #469dc1,inset 0 -2px #125377,0 3px #0c3749,0 0 0 2px #0a2931;
+ text-shadow:0 2px #08283b91
+}
+#enable-audio{background:#157356;box-shadow:inset 0 3px #45ad88,inset 0 -2px #13533f,0 3px #0e4034,0 0 0 2px #0a2931}
+#fps{pointer-events:none;padding:5px 0;white-space:nowrap;text-align:center;width:100%;border-radius:4px;
+ color:#bafadc;background:#092023dc;box-shadow:inset 0 1px #ffffff22,0 2px #06161a80;
+ font:700 clamp(10px,calc(var(--slot) / 4.6),12px)/1.2 ui-monospace,monospace}
+/* At narrower ratios use the unoccupied strip between the trainer and deck. */
+@container (max-aspect-ratio: 194/100) and (max-height: 520px), (max-aspect-ratio: 17/10){
+ .game-tools{top:max(calc(var(--safe-top) + 12px),calc(42% + 2px));--slot:clamp(44px,calc(var(--short) * .134),64px)}
+ #enable-audio{position:absolute;top:0;right:calc(100% + 9px)}
+}
 #log{font:12px/1.3 monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#ffb798;max-height:18vh;overflow:auto;text-align:left}#log:empty{display:none}
 .switch{background:transparent;box-shadow:none;padding:3px 1px;display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);min-height:34px}
 .switch:after{content:"";display:inline-block;width:36px;height:20px;border-radius:4px;background:linear-gradient(#f0e6cc,#f0e6cc) no-repeat 3px 3px / 14px 14px,#405359;box-shadow:inset 0 2px #0004,0 0 0 2px var(--ink)}
@@ -62,40 +89,36 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
 .row .danger,.row .cancel{font-size:12px;min-height:32px;padding:6px 8px}.row strong{color:var(--gold)}
 #status{color:var(--gold);font-size:13px;overflow-wrap:anywhere;max-height:60px;overflow:auto}
 .buttons{padding-bottom:4px}.buttons button{width:100%}
-.render-settings{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.render-settings{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.quick{display:flex;align-items:center;gap:6px}
+.quick button{flex:1;justify-content:center}
 .quality{display:flex;flex:1;min-width:0;border-radius:6px;padding:3px;gap:3px;background:#0b252b;box-shadow:inset 0 2px #061b21}
 .quality button{flex:1;min-height:32px;font-size:14px;padding:5px 6px;background:transparent;color:#b3d8cd;box-shadow:none}
 .quality button[aria-pressed=true]{background:#f9c966;color:#362817;text-shadow:none;box-shadow:inset 0 2px #ffe198,0 2px #a36532}
 #definition{font-variant-numeric:tabular-nums;color:#ffe299}
-#fps-toggle{background:#0c2529;color:#a9c7bf;border:2px solid #395054;font-size:12px;min-height:32px;padding:4px 7px;box-shadow:none}
-#fps-toggle[aria-pressed=true]{background:#155940;color:#bcf8d4;border-color:#309071}
-#touch-toggle{font-size:12px;background:#0c2529;color:#a9c7bf;border:2px solid #395054;box-shadow:none;min-height:32px;padding:4px 6px}
-#touch-toggle[aria-pressed=true]{background:#155940;color:#bcf8d4;border-color:#309071}
-#enable-audio{position:absolute;z-index:3;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);min-height:28px;font-size:12px;padding:4px 12px}
-.render-settings{gap:5px}
-@media(orientation:landscape) and (max-width:810px),(max-width:380px){
- .render-settings{gap:3px}.render-settings .quality button{padding:4px 1px;font-size:12px}
- #fps-toggle,#touch-toggle{padding:4px 3px;font-size:11px}
- #crt.switch{gap:3px;font-size:11px}
-}
-#fps{pointer-events:none;user-select:none;position:absolute;top:max(10px,calc(env(safe-area-inset-top) + 4px));right:calc(max(8px,env(safe-area-inset-right),var(--end-gap,0px)) + 51px);z-index:2;padding:4px 6px;border-radius:4px;color:#bafadc;background:#092023c9;box-shadow:inset 0 1px #ffffff22,0 2px #06161a80;font:700 11px/1.24 ui-monospace,monospace}
-@media (orientation:portrait){
- #fps{right:calc(max(8px,env(safe-area-inset-bottom),var(--end-gap,0px)) + 51px);top:max(10px,calc(env(safe-area-inset-right) + 4px))}
-}
-@media(max-width:730px){.render-settings{gap:4px}.quality button{padding:4px 1px;font-size:12px}#fps-toggle{padding:4px}}
+.quick button:not(.switch){background:#0c2529;color:#b5d5cc;border:2px solid #395054;font-size:13px;min-height:34px;padding:4px 3px;box-shadow:none}
+.quick button[aria-pressed=true]{background:#155940;color:#bcf8d4;border-color:#309071}
+.quick #sound-test{background:#204b60;color:#d7f5ff;border-color:#3982a0}
+#sound-status{color:#ffdf93;line-height:1.3;font-size:13px;overflow-wrap:anywhere}
+#sound-status:empty{display:none}
 .left{gap:clamp(7px,2.1vh,12px)}
-@media(orientation:landscape){.art{height:clamp(34px,11vh,92px)}}
+@media(orientation:landscape){.art{height:clamp(31px,10vh,92px)}}
+@media(orientation:landscape) and (max-height:430px){
+ #msg{font-size:clamp(12px,1.59vw,14px)}.fine,#hint{font-size:12px;text-wrap:balance}
+}
 @media(orientation:portrait){
- #back{right:max(8px,env(safe-area-inset-bottom),var(--end-gap,0px));top:max(6px,env(safe-area-inset-right))}
  :root{--gap:11px;--pad:16px}body{font-size:15px}.shelf{max-width:490px}
  .columns{grid-template-columns:100%}header{gap:10px}h1{font-size:clamp(22px,6.6vw,32px)}#install{font-size:12px}
  .art{height:clamp(65px,14vh,115px)}#mods{height:clamp(94px,17vh,164px)}
 }
 @media(orientation:landscape) and (max-height:370px){
- :root{--gap:7px;--pad:10px}.art{height:51px}.title{min-height:30px}.switch{min-height:31px}
+ :root{--gap:7px;--pad:10px}.art{height:32px}.title{min-height:30px}.switch{min-height:31px}
  #mods{height:66px}.empty{padding:5px 0;gap:2px}.empty svg{height:24px}button{min-height:35px}
  .row{min-height:48px}.fine,#hint,#install{font-size:12px}
+ .render-settings,.quick{gap:4px}.quality button,.quick button:not(.switch){min-height:31px;font-size:12px;padding:3px 1px}
+ #crt.switch{gap:3px;font-size:12px}
 }
+@media(orientation:landscape) and (max-height:340px){.art{display:none}}
 @media(orientation:portrait) and (max-height:680px){
  :root{--gap:8px;--pad:11px}.art{height:59px}.buttons button,.actions button{min-height:38px}
  #mods{height:75px}.row{min-height:49px}.title{min-height:31px}.switch{min-height:31px}
@@ -105,9 +128,11 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
 <body>
 <div id="table">
 <canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
-<span hidden id="fps" aria-live="off">— FPS</span>
-<button hidden id="enable-audio">点此开声</button>
-<button hidden id="back">退出</button>
+<div class="game-tools" role="group" aria-label="牌桌控制">
+ <button hidden id="back" title="保存并退出">退出</button>
+ <button hidden id="enable-audio">开声</button>
+ <span hidden id="fps" aria-live="off">— FPS</span>
+</div>
 </div>
 <div id="launch" hidden>
  <section class="panel">
@@ -119,7 +144,7 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
 </div>
 <main id="home">
  <div class="shelf">
- <header><h1>掌上牌桌</h1><span id="version">v7.5</span><div id="install" role="status">仅存本机</div></header>
+ <header><h1>掌上牌桌</h1><span id="version">v7.6</span><div id="install" role="status">仅存本机</div></header>
  <div class="columns">
  <section class="panel left" aria-label="本地游戏">
  <svg class="art" viewBox="0 0 136 64" shape-rendering="crispEdges" aria-hidden="true">
@@ -145,13 +170,18 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
  <p id="msg" role="status">正在检查本地游戏库…</p>
  <div class="render-settings">
   <div class="quality" role="group" aria-label="渲染画质">
-   <button data-quality="3" aria-pressed="true">高清</button>
+   <button data-quality="4" aria-pressed="true" title="优先游戏帧率，保持画面清晰">高帧</button>
+   <button data-quality="3" aria-pressed="false">高清</button>
    <button data-quality="2" aria-pressed="false">均衡</button>
    <button data-quality="1" aria-pressed="false">流畅</button>
   </div>
-  <button id="fps-toggle" aria-pressed="true" aria-label="显示游戏帧率" title="显示游戏帧率">FPS</button>
-  <button id="touch-toggle" aria-pressed="true" aria-label="轻触反馈" title="轻触反馈">触感</button>
-  <button class="switch" id="crt" role="switch" aria-checked="false" aria-label="使用游戏的 CRT 滤镜" hidden>CRT</button>
+  <div class="quick">
+   <button id="sound-test" aria-describedby="sound-status">试音</button>
+   <button id="fps-toggle" aria-pressed="true" aria-label="显示游戏帧率" title="显示游戏帧率">FPS</button>
+   <button id="touch-toggle" aria-pressed="true" aria-label="轻触反馈" title="轻触反馈">触感</button>
+   <button class="switch" id="crt" role="switch" aria-checked="false" aria-label="使用游戏的 CRT 滤镜" hidden>CRT</button>
+  </div>
+  <p id="sound-status" role="status"></p>
  </div>
  <input id="file" type="file" hidden multiple>
  <div class="actions"><button id="play" hidden>横屏启动</button><button id="pick">导入本地文件</button></div>

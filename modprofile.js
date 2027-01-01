@@ -180,10 +180,79 @@ do
     end
 end
 `;
+ // Cache ONLY the settled HUD between input events. The moving backdrop,
+ // cards, editions, particles and controller are live on every frame.
+ // A touch, gameplay or overlay transition invalidates before the draw.
+ const steadyHUD=`
+do
+    local untilTime,lastTime,previous,entries,items=0,0,nil,{},0
+    local window,stage,draws,count,cards,hovered,dollars,chips
+    function __pocketWake()
+        untilTime=love.timer.getTime()+0.42
+        previous,hovered=nil,nil
+        if items>0 then entries,items={},0 end
+    end
+    local function paste()
+        local lg=love.graphics
+        lg.push("all")
+        lg.setShader()
+        lg.setBlendMode("alpha","premultiplied")
+        lg.setColor(1,1,1,1)
+        lg.draw(window)
+        lg.pop()
+    end
+    function __pocketHUD()
+        local ctl=G.CONTROLLER
+        local now=love.timer.getTime()
+        if G.STATE~=G.STATES.SELECTING_HAND or not G.STATE_COMPLETE or G.OVERLAY_MENU or G.OVERLAY_TUTORIAL
+            or not G.hand or G.screenwipe or G.SETTINGS.paused or not G.HUD or G.achievement_notification
+            or ctl.locked or ctl.is_cursor_down or ctl.L_cursor_queue or ctl.dragging.target or ctl.focused.target
+            or G.deck_preview or #G.hand.highlighted>0 or G.SETTINGS.screenshake~=0 then
+            if previous then __pocketWake() end
+            return 0
+        end
+        local boxes=G.I.UIBOX
+        if hovered~=ctl.hovering.target or previous~=G.HUD or stage~=G.STATE or window~=G.CANVAS or count~=#boxes
+            or cards~=#G.hand.cards or dollars~=G.GAME.dollars or chips~=G.GAME.chips then
+            window,stage,previous,count,hovered=G.CANVAS,G.STATE,G.HUD,#boxes,ctl.hovering.target
+            cards,dollars,chips=#G.hand.cards,G.GAME.dollars,G.GAME.chips
+            untilTime=now+0.42
+            lastTime=0
+        end
+        if now<untilTime then return 0 end
+        local hash=G.DRAW_HASH
+        if now-lastTime<0.05 then
+            for i=1,items do
+                if entries[i].REMOVED then __pocketWake();return 0 end
+            end
+            local start=#hash
+            for i=1,items do hash[start+i]=entries[i] end
+            paste()
+            return 2
+        end
+        local lg=love.graphics
+        draws=#hash
+        lg.push("all")
+        lg.setCanvas{window,depthstencil=SMODS.stencil_canvas}
+        lg.clear(0,0,0,0)
+        lastTime=now
+        return 1
+    end
+    function __pocketFinishHUD()
+        love.graphics.pop()
+        local hash=G.DRAW_HASH
+        local n=#hash-draws
+        for i=1,n do entries[i]=hash[draws+i] end
+        for i=n+1,items do entries[i]=nil end
+        items=n
+        paste()
+    end
+end
+`;
  // Apply these narrowly scoped adjustments only to the authenticated
  // local profile. Never change the user's imported files or custom mods.
- function mobileOverlay(name,data,keepCRT){
-    if(!['game.lua','main.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
+ function mobileOverlay(name,data,keepCRT,highFrame){
+    if(!['Mods/smods-26.1223.0/src/card_draw.lua','engine/ui.lua','game.lua','main.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
       'functions/UI_definitions.lua','functions/button_callbacks.lua','functions/common_events.lua'].includes(name))return data;
     let s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data);
     const edit=(find,repl,n=1)=>{
@@ -192,6 +261,11 @@ end
     };
     switch(name){
     case 'main.lua':
+       if(highFrame&&!keepCRT)edit(/for name, a,b,c,d,e,f in love\.event\.poll\(\) do/g,`$&
+                if name~="mousemoved" or c~=0 or d~=0 then __pocketWake() end`);
+       // Browser vsync already paces this loop. usleep spins on the WASM thread.
+       if(highFrame)edit(/if run_time < 1\.\/G\.FPS_CAP then love\.timer\.sleep\(1\.\/G\.FPS_CAP - run_time\) end/g,'');
+
        // SDL can deliver a complete tap between two frames. The game
        // defers pointer-down until after polling. Defer its matching up
        // as well, without reordering releases belonging to older drags.
@@ -243,7 +317,89 @@ end
        edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = 0.07');
        edit(/elseif self\.ambient_tilt then[\s\S]*?self\.tilt_var\.amt = self\.ambient_tilt[^\n]*/g,'else self.tilt_var.amt=0');
        break;
+    case 'Mods/smods-26.1223.0/src/card_draw.lua':
+       // Steamodded replaces Card:draw, including its tilt calculation.
+       edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = 0.07');
+       edit(/elseif self\.ambient_tilt then[\s\S]*?self\.tilt_var\.amt = self\.ambient_tilt[^\r\n]*/g,'else self.tilt_var.amt=0');
+       if(highFrame){
+          edit(/^function Card:draw\(layer\)/gm,`local pocketCheck = SMODS.DrawStep.check_conditions
+local pocketDrawFrame, pocketSteps, pocketKeys, pocketCount, pocketOnlyShadow
+local function pocketShadowOnly()
+    local frame = G.FRAMES and G.FRAMES.DRAW
+    if not frame then return nil end
+    local keys, steps = SMODS.DrawStep.obj_buffer, SMODS.DrawSteps
+    if frame ~= pocketDrawFrame or keys ~= pocketKeys or steps ~= pocketSteps or #keys ~= pocketCount then
+        pocketDrawFrame, pocketKeys, pocketSteps, pocketCount = frame, keys, steps, #keys
+        pocketOnlyShadow = nil
+        -- Inspect the live registry once each draw. Any additional shadow
+        -- pass or custom condition checker keeps the original ordered loop.
+        for _, key in ipairs(keys) do
+            local step = steps[key]
+            if step.check_conditions ~= pocketCheck then
+                pocketOnlyShadow = nil
+                break
+            end
+            if step.layers.shadow then
+                if pocketOnlyShadow then
+                    pocketOnlyShadow = nil
+                    break
+                end
+                pocketOnlyShadow = step
+            end
+        end
+    end
+    return pocketOnlyShadow
+end
+$&`);
+          edit(/^    for _, k in ipairs\(SMODS\.DrawStep\.obj_buffer\) do/gm,`    if layer == "shadow" then
+        local step = pocketShadowOnly()
+        if step then
+            if step:check_conditions(self, layer) then step.func(self, layer) end
+            return
+        end
+    end
+$&`);
+       }
+       break;
+    case 'engine/ui.lua':
+       if(highFrame){
+          edit(/^function UIElement:draw_self\(\)/gm,`local pocketLastResolver, pocketNativeResolver
+$&`);
+          edit(/^    local element_shaders = SMODS\.resolve_ui_shaders\(self, self\.states\.visible and self\.UIT ~= G\.UIT\.T and self\.config\.shader, nil\)\r?\n    for _, v in ipairs\(element_shaders\) do[\s\S]*?^    end(?=\r?\n    if old_colour_opacity then)/gm,`    local resolve = SMODS.resolve_ui_shaders
+    if resolve ~= pocketLastResolver then
+        pocketLastResolver = resolve
+        local info = type(resolve) == "function" and debug and debug.getinfo and debug.getinfo(resolve,"S")
+        pocketNativeResolver = info and info.source == '=[SMODS _ "src/utils.lua"]'
+    end
+    local passes = self.resolved_ui_shaders
+    if pocketNativeResolver and passes and passes[1] == false and #passes == 1
+       and (self.UIT == G.UIT.T or not self.config.shader) then
+        -- Reuse the resolver's unchanged single plain pass. Keep the entire
+        -- native draw path, including collision tracking and shader cleanup.
+        self.ARGS.cached_draw(self, nil, nil, button_active, parallax_dist, button_being_pressed)
+    else
+$&
+    end`);
+       }
+       break;
+
     case 'engine/moveable.lua':
+       if(highFrame){
+          // Settled UI children with rigid position and zero rotation can
+          // follow the parent directly. Dynamic transforms keep all springs.
+          edit(/local major_tab = self\.role\.major:get_major\(\)/g,`$&
+    local r,v,t=self.role,self.VT,self.T
+    local a=major_tab.major
+    if self.UIT and not self.juice and not self.zoom and not self.pinch.x and not self.pinch.y
+       and r.xy_bond=="Strong" and r.r_bond=="Strong" and r.wh_bond=="Weak" and r.scale_bond=="Weak"
+       and a.VT.r==0 and t.w==v.w and t.h==v.h and v.scale==t.scale and self.velocity.scale==0 then
+        local x,y=r.offset.x+major_tab.offset.x,r.offset.y+major_tab.offset.y
+        t.x,t.y=a.T.x+x,a.T.y+y
+        v.x,v.y,v.r=a.VT.x+x,a.VT.y+y,t.r
+        self:calculate_parrallax()
+        return
+    end`);
+       }
        // A long frame must not flip a spring from one side of the target
        // to the other. Only bound the visual integrator, never gameplay dt.
        edit(/\*35\*dt\b/g,'*math.min(0.90,35*dt)',2);
@@ -265,6 +421,14 @@ end
        edit(/(love\.graphics\.setShader\(\)\s*)(if _shadow_height then)/g,'$1end\n    $2');
        break;
     case 'game.lua':
+       if(highFrame&&!keepCRT){
+          edit(/timer_checkpoint\('primatives', 'draw'\)/g,`$&
+        local hudMode=pocketDirect and __pocketHUD() or 0
+        if hudMode~=2 then`);
+          edit(/timer_checkpoint\('uiboxes', 'draw'\)/g,`if hudMode==1 then __pocketFinishHUD() end
+        end
+        $&`);
+       }
        edit(/self\.SOUND_MANAGER = \{[\s\S]*?self\.SOUND_MANAGER\.thread:start\(1\)/g,'self.SOUND_MANAGER=__pocketMixer()');
        if(!keepCRT){
           // Bypass redundant full-size copies only with no custom screen
@@ -294,11 +458,11 @@ do
         return original(...)
     end
 end`;
- function patcher(profile,{keepCRT=true}={}){
+ function patcher(profile,{keepCRT=true,highFrame=false}={}){
     if(!profile)return {include:name=>name.startsWith('Mods/'),apply:(name,bytes)=>bytes,check(){}};
     const seen=new Set(), allowed=new Set(profile.include);
     const include=name=>name.startsWith('Mods/')&&allowed.has(name.split('/')[1]);
-    function apply(name,bytes){return mobileOverlay(name,boundRetries(name,overlay(name,bytes)),keepCRT)}
+    function apply(name,bytes){return mobileOverlay(name,boundRetries(name,overlay(name,bytes)),keepCRT,highFrame)}
     function overlay(name,bytes){
        if(!Object.hasOwn(profile.patches,name))return bytes;
        if(seen.has(name))throw Error('重复模块 '+name);
@@ -315,7 +479,8 @@ end`;
        if(name==='main.lua'){
          output.unshift(webSeeds,poolGuard,mixer,'__pocketShadow={0,0,0,0.3}',profile.boot);
          output.push(profile.after,shopCheckpoint);
-         if(!keepCRT)output.push(mobileDraw,clearScreen);
+         if(highFrame&&!keepCRT)output.push(steadyHUD);
+         if(!keepCRT)output.push(highFrame?mobileDraw.replace('720/w,360/h','384/w,192/h').replace('now-last>=1/30','now-last>=1/120'):mobileDraw,clearScreen);
        }
        return fflate.strToU8(output.join('\n'));
     }

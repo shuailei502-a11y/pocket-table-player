@@ -1,107 +1,244 @@
 const $=id=>document.getElementById(id);
-// Only local audio from the mounted, user-selected library. Effects use a
-// bounded decode cache. Stream one track instead of decoding all tracks.
+// All audio stays local. Use the same graph for the test, music and effects.
+// In particular, no delayed HTMLMediaElement.play() or media-element routing.
 const tableAudio=(()=>{
  const files=new Map(),cache=new Map(),voices=new Set();
- let ac,effects,music,media,track='',src='',requested='',rate=1,level=0;
- let rejected=false,playing=false;
+ const test=$('sound-test'),statusText=$('sound-status'),retry=$('enable-audio');
  const clamp=(v,hi)=>Math.max(0,Math.min(Number(v)||0,hi));
- function status(){
-  $('enable-audio').hidden=!ac||document.hidden||
-    (ac.state==='running'&&(!rejected||!requested||level===0));
+ let ac,effects,music,stream,codec,loading,watch,release,oldSession;
+ let gaming=false,issue='',requested='',rate=1,level=0,fx=1,position=0;
+ let blocked=false,softFX=false,voiceEpoch=0,probeCount=0,feedback='',feedbackTimer;
+ function show(){
+  const ready=ac?.state==='running'&&!blocked;
+  retry.hidden=!gaming||document.hidden;
+  retry.textContent=issue||blocked?'重试':!ready?'开声':feedback||(!fx&&!level?'静音':'🔊︎');
+  retry.title=issue||(!fx&&!level?'游戏已静音，请在游戏设置内调整':'点按重建声音并试音');
+  retry.setAttribute('aria-label',retry.title);
+  if(!gaming&&statusText){
+   statusText.textContent=issue||(blocked?'播放受限，请再点试音':ready?'已发送测试音，没听见可点重试':'等待声音授权');
+   if(test)test.textContent=issue||ready||blocked?'重试':'试音';
+  }
  }
- function onTap(){
-  if(!ac||document.hidden)return;
-  if(ac.state!=='running')ac.resume().then(status,status);
-  if(media&&media.paused&&track&&level>0&&!playing)startTrack();
+ function fault(text){
+  issue=text;show();
  }
- function startTrack(){
-  if(!media||playing||!track||document.hidden||!level)return;
-  const key=track;
-  playing=true;
-  media.play().then(()=>{if(key===track)rejected=false},()=>{
-    if(key===track)rejected=true;
-  }).finally(()=>{if(key===track)playing=false;status()});
- }
- function open(){
-  if(ac||!window.AudioContext?.prototype.decodeAudioData)return;
+ function session(active){
   try{
-   ac=new AudioContext({latencyHint:'interactive'});
-   effects=ac.createGain();music=ac.createGain();
-   effects.connect(ac.destination);music.connect(ac.destination);
-   media=new Audio();media.loop=true;media.preload='auto';
-   media.preservesPitch=false;
-   ac.createMediaElementSource(media).connect(music);
-   ac.onstatechange=status;
-   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
-   onTap();
-   const silent=ac.createBufferSource();
-   silent.buffer=ac.createBuffer(1,1,ac.sampleRate);
-   silent.connect(effects);silent.start();
-  }catch(e){console.warn('音频启动未完成',e.name);status()}
+   const s=navigator.audioSession;
+   if(!s)return;
+   if(active){
+    if(oldSession===undefined)oldSession=s.type||'auto';
+    if(s.type!=='playback')s.type='playback';
+   }else if(oldSession!==undefined){
+    if(s.type==='playback')s.type=oldSession;
+    oldSession=undefined;
+   }
+  }catch{} // optional WebKit audio-session API
+ }
+ function decoder(){
+  if(!loading)loading=import('./vorbis.js').then(m=>codec=m).catch(err=>{loading=null;throw err});
+  return loading;
+ }
+ function stopEffects(){
+  voiceEpoch++;
+  for(const voice of voices)try{voice.stop()}catch{}
+  voices.clear();
+ }
+ function stopTrack(keep){
+  const s=stream;stream=null;
+  if(!keep)position=0;
+  if(!s)return;
+  clearTimeout(s.timer);s.dec?.close();
+  for(const item of s.queue){
+   if(keep&&item.at<=ac.currentTime){
+    position=item.start+Math.min(item.length,(ac.currentTime-item.at)*item.rate);
+   }
+   item.node.onended=null;
+   try{item.node.stop();item.node.disconnect()}catch{}
+  }
+ }
+ function queueNext(s){
+  if(s!==stream||document.hidden||ac.state!=='running')return;
+  try{
+   const ahead=s.next-ac.currentTime;
+   if(ahead<.85&&s.queue.size<5){
+    // The same bounded libvorbis instance decodes roughly one second at
+    // a time. No full-song decode, resampling pass or per-frame polling.
+    if(!s.dec)s.dec=codec.open(files.get(s.key),position);
+    const p=s.dec.read();
+    if(p.end){s.dec.close();s.dec=null;position=0}
+    const b=ac.createBuffer(p.channels.length,p.channels[0].length,p.hz);
+    p.channels.forEach((a,i)=>b.getChannelData(i).set(a));
+    const node=ac.createBufferSource();
+    node.buffer=b;node.playbackRate.value=rate;node.connect(music);
+    const at=Math.max(s.next,ac.currentTime+.008);
+    const item={node,at,start:p.position,length:b.duration,rate};
+    s.queue.add(item);
+    node.onended=()=>{s.queue.delete(item);node.disconnect()};
+    node.start(at);s.next=at+b.duration/rate;
+   }
+   s.timer=setTimeout(()=>queueNext(s),clamp((s.next-ac.currentTime-.8)*1000,750)+30);
+  }catch{stopTrack(false);fault('音乐解码失败，点按重试')}
+ }
+ function playTrack(){
+  if(!ac||!music||!requested||!level||document.hidden||ac.state!=='running'||blocked)return;
+  if(stream||issue||!files.has(requested))return;
+  const s=stream={key:requested,next:0,queue:new Set()};
+  decoder().then(()=>queueNext(s)).catch(()=>{
+   if(stream===s){stopTrack(false);fault('本地解码器未就绪，点按重试')}
+  });
+ }
+ function resume(){
+  if(!ac||document.hidden)return;
+  const ctx=ac;
+  session(true);
+  if(ctx.state!=='running'){
+   try{
+    Promise.resolve(ctx.resume()).then(()=>{
+     if(ac===ctx&&ctx.state==='running'){blocked=false;show();playTrack()}
+    },()=>{if(ac===ctx){blocked=true;show()}});
+   }catch{blocked=true}
+  }else playTrack();
+  const before=ctx.currentTime;
+  clearTimeout(watch);
+  watch=setTimeout(()=>{
+   if(ctx!==ac||document.hidden)return;
+   blocked=ctx.state!=='running'||ctx.currentTime-before<.025;
+   show();if(!blocked)playTrack();
+  },1100);
+  show();
+ }
+ function dispose(){
+  clearTimeout(watch);clearTimeout(release);
+  stopTrack(true);stopEffects();cache.clear();
+  const old=ac;ac=music=effects=null;
+  if(old){
+   old.onstatechange=null;
+   try{old.close().catch(()=>{})}catch{}
+  }
+ }
+ function unlock(force,probe){
+  // Called synchronously by a real start/test/retry gesture, before any
+  // awaits, fullscreen requests or IndexedDB work.
+  if(document.hidden)return;
+  clearTimeout(release);
+  if(force||ac?.state==='closed')dispose();
+  issue='';blocked=false;
+  const Ctx=[window.AudioContext,window.webkitAudioContext].find(C=>C&&C.name!=='SilentContext');
+  if(!Ctx){fault('当前浏览器没有 Web Audio');return}
+  session(true);
+  try{
+   if(!ac){
+    try{ac=new Ctx({latencyHint:'interactive'})}catch{ac=new Ctx()}
+    effects=ac.createGain();music=ac.createGain();
+    effects.gain.value=fx;music.gain.value=level;
+    effects.connect(ac.destination);music.connect(ac.destination);
+    ac.onstatechange=()=>{
+     if(ac?.state==='running'){blocked=false;playTrack()}
+     else if(stream)stopTrack(true);
+     show();
+    };
+   }
+   resume();
+   // A short user-requested diagnostic click is independent of game volume.
+   // Normal game launch only primes the graph with silence.
+   const sampleRate=ac.sampleRate,node=ac.createBufferSource();
+   const buf=ac.createBuffer(1,probe?Math.ceil(sampleRate*.22):128,sampleRate);
+   if(probe){
+    const samples=buf.getChannelData(0);
+    for(let i=0;i<samples.length;i++){
+     const t=i/sampleRate;
+     samples[i]=.075*(gaming?Math.min(fx,1):1)*Math.min(1,200*t)*Math.exp(-16*t)*Math.sin(2*Math.PI*660*t);
+    }
+   }
+   node.buffer=buf;node.connect(probe?ac.destination:effects);
+   node.onended=()=>node.disconnect();node.start();
+   if(gaming){
+    decoder().catch(()=>{if(!codec)fault('本地解码器未就绪，点按重试')});
+    playTrack();
+   }else release=setTimeout(()=>{if(!gaming){dispose();session(false)}},4500);
+  }catch{dispose();session(false);fault('声音启动失败，请再点一次')}
  }
  function remember(name,bytes){
-  if(!ac)return;
   const m=/^resources\/sounds\/([\w-]+)\.ogg$/i.exec(name);
-  if(m)files.set(m[1],new Blob([bytes],{type:'audio/ogg'}));
+  if(m&&bytes.byteLength<=16*1024*1024)files.set(m[1],bytes);
+ }
+ async function decodeEffect(ctx,data){
+  if(!softFX&&ctx.decodeAudioData){
+   let timeout;
+   try{
+    // copy: decodeAudioData takes ownership of its buffer, but the mounted
+    // game and our fallback must retain the unmodified compressed bytes.
+    const native=new Promise((resolve,reject)=>{
+     const promise=ctx.decodeAudioData(data.slice().buffer,resolve,reject);
+     promise?.then(resolve,reject);
+    });
+    const result=await Promise.race([native,new Promise((_,reject)=>{timeout=setTimeout(reject,250)})]);
+    if(result?.length)return result;
+   }catch{}finally{clearTimeout(timeout)}
+   softFX=true;
+  }
+  return (await decoder()).effect(ctx,data);
  }
  function playEffect(key,vol,speed){
-  if(!files.has(key)||document.hidden||!(vol>0)||!effects)return;
+  const data=files.get(key);
+  if(!ac||!effects||!data||data.byteLength>2*1024*1024||document.hidden||!(vol>0)||!fx||blocked)return;
+  const ctx=ac,epoch=voiceEpoch;
   if(!cache.has(key)){
-   if(cache.size>=36)cache.delete(cache.keys().next().value);
-   const file=files.get(key);
-   if(file.size>2*1024*1024)return;
-   cache.set(key,file.arrayBuffer().then(buf=>ac.decodeAudioData(buf)).catch(()=>null));
+   if(cache.size>=24)cache.delete(cache.keys().next().value);
+   cache.set(key,decodeEffect(ctx,data));
   }
-  const at=performance.now();
-  cache.get(key).then(buffer=>{
-   if(!buffer||document.hidden||performance.now()-at>350||ac.state!=='running')return;
+  const at=performance.now(),pending=cache.get(key);
+  pending.then(buffer=>{
+   if(epoch!==voiceEpoch||document.hidden||performance.now()-at>460||ctx.state!=='running'||!fx)return;
    if(voices.size>=18){const oldest=voices.values().next().value;oldest.stop();voices.delete(oldest)}
-   const v=ac.createBufferSource(),gain=ac.createGain();
+   const v=ctx.createBufferSource(),gain=ctx.createGain();
    v.buffer=buffer;v.playbackRate.value=speed;gain.gain.value=vol;
    v.connect(gain);gain.connect(effects);voices.add(v);
    v.onended=()=>{voices.delete(v);v.disconnect();gain.disconnect()};
    v.start();
-  }).catch(()=>{});
- }
- function stopTrack(){
-  if(!media)return;
-  media.pause();track='';playing=false;rejected=false;
-  if(src){media.removeAttribute('src');media.load();URL.revokeObjectURL(src);src=''}
-  status();
+  }).catch(()=>{
+   if(cache.get(key)===pending)cache.delete(key);
+   if(ctx===ac&&epoch===voiceEpoch)fault('音效解码失败，点按重试');
+  });
  }
  function message(s){
-  if(!ac||!media||!music||!effects)return;
-  const [,type,key,v,r]=s.split('|'),vol=clamp(v,2),speed=Math.max(0.25,clamp(r,4));
-  if(type==='fx'){effects.gain.setTargetAtTime(vol,ac.currentTime,.01);return}
+  const [,type,key,v,r]=s.split('|'),vol=clamp(v,2),speed=Math.max(.25,clamp(r,4));
+  if(type==='fx'){
+   fx=vol;if(effects)effects.gain.setTargetAtTime(fx,ac.currentTime,.01);
+   if(!vol)stopEffects();return;
+  }
   if(type==='play'){playEffect(key,vol,speed);return}
-  if(type==='stop'){
-   requested='';stopTrack();
-   for(const voice of voices)voice.stop();
-   voices.clear();return;
-  }
+  if(type==='stop'){requested='';stopTrack(false);stopEffects();return}
   if(type!=='track')return;
+  if(key!==requested||!vol)stopTrack(!!key);
   requested=key;level=vol;rate=speed;
-  if(!key||!files.has(key)){stopTrack();return}
-  if(level===0){media.pause();status();return}
-  if(track!==key){
-   const previous=media.currentTime||0;
-   stopTrack();track=key;src=URL.createObjectURL(files.get(key));
-   media.src=src;
-   if(previous)try{media.currentTime=previous}catch{}
-  }
-  media.playbackRate=rate;music.gain.setTargetAtTime(level,ac.currentTime,.025);
-  if(media.paused&&!rejected)startTrack();
+  if(music)music.gain.setTargetAtTime(level,ac.currentTime,.025);
+  playTrack();
  }
- $('enable-audio').onclick=onTap;
- for(const event of ['touchend','pointerup','keydown'])document.addEventListener(event,onTap,{capture:true,passive:true});
- document.addEventListener('visibilitychange',()=>{
+ if(test)test.onclick=()=>unlock(++probeCount>1,true);
+ retry.onclick=()=>{
+  clearTimeout(feedbackTimer);
+  feedback=fx?'试音':'静音';
+  unlock(true,fx>0);
+  feedbackTimer=setTimeout(()=>{feedback='';show()},950);
+ };
+ function gesture(e){
+  if(!gaming||!ac||ac.state==='running'||e.target===retry||document.hidden)return;
+  resume();
+ }
+ for(const e of ['touchend','pointerup','keydown'])document.addEventListener(e,gesture,{capture:true,passive:true});
+ function pause(){
   if(!ac)return;
-  if(document.hidden){media?.pause();ac.suspend().catch(()=>{})}
-  else onTap();
- });
- window.addEventListener('pagehide',()=>{media?.pause()});
- return {open,remember,message};
+  stopTrack(true);stopEffects();
+  try{ac.suspend().catch(()=>{})}catch{}
+  session(false);show();
+ }
+ function back(){if(gaming&&ac&&!document.hidden)resume()}
+ document.addEventListener('visibilitychange',()=>document.hidden?pause():back());
+ window.addEventListener('pagehide',pause);
+ window.addEventListener('pageshow',back);
+ return {open(){gaming=true;unlock(false,false)},remember,message};
 })();
 // Safari exposes a native switch tap on supported iPhones, but no
 // vibration motor API. Run only once per direct finger tap, never on drag.
@@ -142,11 +279,11 @@ let failedOnce=false,painted=false,watchdog;
 // Only the framebuffer scales. The page, safe areas and pointer coordinates
 // stay in CSS pixels. Bound the cost on tablets and other oversized displays.
 const qualityButtons=Array.from(document.querySelectorAll('[data-quality]'));
-let quality=3,keepCRT=false,showFPS=true;
+let quality=4,keepCRT=false,showFPS=true;
 try{
- const saved=Number(localStorage.getItem('LocalArcade.quality'));
- if([1,2,3].includes(saved))quality=saved;
- keepCRT=localStorage.getItem('LocalArcade.crt')==='1';
+ const saved=Number(localStorage.getItem('LocalArcade.renderLevel'));
+ if([1,2,3,4].includes(saved))quality=saved;
+ keepCRT=quality!==4&&localStorage.getItem('LocalArcade.crt')==='1';
  showFPS=localStorage.getItem('LocalArcade.showFPS')!=='0';
 }catch{}
 function viewport(){
@@ -174,7 +311,7 @@ function fitTable(){
 }
 function tablePixels(level=quality){
  const {long:w,short:h}=viewport();
- const ratio=Math.min(Math.max(1,devicePixelRatio||1),level,4096/w,Math.sqrt(4000000/(w*h)));
+ const ratio=Math.min(Math.max(1,devicePixelRatio||1),level===4?1.5:level,4096/w,Math.sqrt(4000000/(w*h)));
  return [Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio))];
 }
 function qualityView(){
@@ -182,12 +319,14 @@ function qualityView(){
  let prior='';
  for(const b of qualityButtons){
    const v=tablePixels(Number(b.dataset.quality)).join(' × ');
-   b.hidden=prior===v;
-   b.setAttribute('aria-pressed',String(!b.hidden&&v===pixels));
+   const fast=Number(b.dataset.quality)===4;
+   b.hidden=!fast&&prior===v;
+   b.setAttribute('aria-pressed',String(!b.hidden&&fast===(quality===4)&&v===pixels));
    b.title=v;
-   prior=v;
+   if(!fast)prior=v;
  }
  $('definition').textContent=pixels+' · ';
+ $('crt').disabled=quality===4;
  $('crt').setAttribute('aria-checked',String(keepCRT));
  $('fps-toggle').setAttribute('aria-pressed',String(showFPS));
 }
@@ -213,7 +352,11 @@ function sampleFrame(){
 }
 for(const b of qualityButtons)b.onclick=()=>{
  quality=Number(b.dataset.quality);
- try{localStorage.setItem('LocalArcade.quality',String(quality))}catch{}
+ if(quality===4)keepCRT=false;
+ try{
+   localStorage.setItem('LocalArcade.renderLevel',String(quality));
+   if(quality!==4)keepCRT=localStorage.getItem('LocalArcade.crt')==='1';
+ }catch{}
  qualityView();
 };
 $('crt').onclick=()=>{
@@ -321,6 +464,8 @@ $('play').onclick=async()=>{
    $('return').hidden=false;
  },25000);
  // Never block the game on a platform fullscreen/orientation prompt.
+ // SDL may request canvas-only fullscreen on the first in-game tap.
+ // Keep the whole shell visible so touch controls and safe insets survive.
  if(!navigator.standalone&&!document.fullscreenElement&&document.fullscreenEnabled){
    (async()=>{try{await document.documentElement.requestFullscreen();await screen.orientation?.lock?.('landscape')}catch{}})();
  }
@@ -328,7 +473,7 @@ $('play').onclick=async()=>{
  await pauseForPaint();
  fitTable();
  const profile=library.profile?await ModProfile.parse(library.profile):null;
- const overlay=ModProfile.patcher(profile,{keepCRT});
+ const overlay=ModProfile.patcher(profile,{keepCRT,highFrame:quality===4});
  const custom=profile&&LibraryUI.enabled()?await Addons.prepare([...LibraryUI.reservedIds,'ncirc','mjpk']):null;
  step(2,'正在展开本地游戏');
  await pauseForPaint();
@@ -393,7 +538,7 @@ $('back').onclick=async()=>{
  if(leaving)return;
  leaving=true;$('back').textContent='保存中';
  if(await sync()){clearInterval(schedule);location.reload();return}
- $('back').textContent='无法保存 · 重试';leaving=false
+ $('back').textContent='重试';$('back').title='保存失败，轻点重试';leaving=false
 };
  }catch(e){failed(e)}
 };
@@ -401,9 +546,9 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.5'))return false;
-    const cache=await caches.open('local-player-7.5');
-    const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js'];
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6'))return false;
+    const cache=await caches.open('local-player-7.6');
+    const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }
  (async()=>{
