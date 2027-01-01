@@ -131,6 +131,22 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
 #edit-box button{font-size:15px;min-height:44px;padding:0 14px;width:auto;white-space:nowrap}
 #edit-note{grid-column:1/-1;font-size:13px;color:#ffdc87}
 @media(max-width:530px){#edit-title{grid-column:1/-1}#edit-box{grid-template-columns:minmax(0,1fr) auto auto;padding:9px}#edit-box button{padding:0 10px}}
+#built,#user-mods{min-height:34px;padding:6px 9px;flex:1;box-shadow:inset 0 2px #ffffff29,0 3px #0a2025;background:#354f55;font-size:clamp(13px,1.85vw,16px)}
+#built[aria-pressed=true],#user-mods[aria-pressed=true]{background:#007fb1;color:white}
+#restore-preset{width:100%;background:#395b61;font-size:14px;min-height:36px}
+#mods .bundled{font-size:14px;font-weight:740;min-height:44px}
+#mods .bundled .switch{min-height:40px;padding:0 5px}
+#mods .bundled strong{font-size:12px;color:#bacbc5}
+#mod-warning{position:fixed;z-index:200;top:10%;left:8%;right:8%;padding:9px;background:#a42f24;color:#fff;text-align:center;pointer-events:none}
+@media(max-width:410px){#built,#user-mods{padding:5px 7px}}
+#widen-mods{padding:6px 12px;background:#267d66;font-size:14px;min-height:34px}
+#home .full-mods{position:fixed;z-index:5;top:max(10px,env(safe-area-inset-top));bottom:max(14px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));box-shadow:0 0 0 100vmax #061e22f2}
+.full-mods #mods{height:auto;flex:1;display:grid;align-content:start;gap:0 20px;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}
+.full-mods #mods .bundled{padding:3px 4px 3px 8px;border-bottom:1px solid #355051;border-top:none}
+.full-mods #restore-preset{width:auto;margin:auto;min-width:min(100%,250px)}
+.full-mods .fine{text-align:center}
+#mods .bundled .switch{min-width:66px}
+
 </style>
 </head>
 <body>
@@ -155,9 +171,10 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
   <button id="return" hidden>返回游戏库</button>
  </section>
 </div>
+<div id="mod-warning" role="status" hidden></div>
 <main id="home">
  <div class="shelf">
- <header><h1>掌上牌桌</h1><span id="version">v7.7</span><div id="install" role="status">仅存本机</div></header>
+ <header><h1>掌上牌桌</h1><span id="version">v7.7.1</span><div id="install" role="status">仅存本机</div></header>
  <div class="columns">
  <section class="panel left" aria-label="本地游戏">
  <svg class="art" viewBox="0 0 136 64" shape-rendering="crispEdges" aria-hidden="true">
@@ -202,7 +219,7 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
  <div id="log"></div>
  </section>
  <section class="panel right" aria-labelledby="mod-title">
- <div class="title"><h2 id="mod-title">自定义 MOD</h2><button class="switch" id="master" role="switch" aria-label="启用自定义 MOD" aria-checked="false" disabled>已关闭</button></div>
+ <div class="title"><h2 id="mod-title">模组</h2><button id="built" hidden>本地包</button><button id="user-mods" hidden>自定义</button><button class="switch" id="master" role="switch" aria-label="启用自定义 MOD" aria-checked="false" disabled>已关闭</button></div>
  <div id="mods" aria-label="模组列表">
  <div class="empty" id="empty">
  <svg viewBox="0 0 40 30" shape-rendering="crispEdges" aria-hidden="true">
@@ -214,7 +231,7 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
  </div>
  </div>
  <p id="status" role="status" hidden></p>
- <div class="buttons"><input type="file" id="addon-file" accept=".zip,application/zip" hidden><button id="add" disabled>＋ 导入 MOD ZIP</button></div>
+ <div class="buttons"><input type="file" id="addon-file" accept=".zip,application/zip" hidden><button id="restore-preset" hidden>恢复默认开关</button><button id="add" disabled>＋ 导入 MOD ZIP</button></div>
  <p class="fine">只导入你信任的纯 Lua Steamodded 模组。启动游戏时会执行模组代码。</p>
  </section>
  </div>

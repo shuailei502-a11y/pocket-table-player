@@ -473,7 +473,7 @@ pocketXY,pocketR,pocketWH,pocketScale,pocketJuice=Moveable.move_xy,Moveable.move
     return s;
 }
 
- function mobileOverlay(name,data,keepCRT,highFrame){
+ function mobileOverlay(name,data,keepCRT,highFrame,trainer){
     if(!['Mods/smods-26.1223.0/src/ui.lua','Mods/StrongJokers/catalog.lua','Mods/StrongJokers/ui.lua','engine/node.lua','Mods/smods-26.1223.0/src/utils/weights.lua','Mods/StrongJokers/power.lua','Mods/StrongJokers/sets_shop.lua','Mods/smods-26.1223.0/src/card_draw.lua','engine/ui.lua','game.lua','main.lua','engine/event.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
       'functions/UI_definitions.lua','functions/button_callbacks.lua','functions/common_events.lua','functions/misc_functions.lua'].includes(name))return data;
     let s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data);
@@ -485,7 +485,7 @@ pocketXY,pocketR,pocketWH,pocketScale,pocketJuice=Moveable.move_xy,Moveable.move
        s=s.replace("text = 'Applied stakes'", "text = (G.SETTINGS.language=='zh_CN' and '已生效的赌注' or 'Applied stakes')");
     if(/^Mods\/StrongJokers\/(catalog|power|ui)\.lua$/.test(name))
        s=s.replace(/([\u3400-\u9fff]) Boss *(?=[\u3400-\u9fff，"'])/g,'$1首领').replace('" 中挑一个打。"', '"中挑一个打。"');
-    s=pocketOddsPatch(name,s);
+    if(trainer)s=pocketOddsPatch(name,s);
     switch(name){
     case 'main.lua':
        if(highFrame&&!keepCRT)edit(/for name, a,b,c,d,e,f in love\.event\.poll\(\) do/g,`$&
@@ -774,11 +774,133 @@ do
         return original(...)
     end
 end`;
+// Local library controls. Only directories actually present in this import
+ // are offered. A desktop activation flag never authorizes mobile execution.
+ const PocketMods=(()=>{
+   const names={"AIJTeam-All_in_Jest":["皆为玩笑",["allinjest"],"待适配 · 桌面补丁"],"ArtBox-ArtBox":["艺术百宝箱",["artbox"],"待适配 · 桌面补丁"],"BeanBalatro-Minigames":["小游戏",["BeanMinigames"],"暂未通过手机验证"],"Breezebuilder-SystemClock":["系统时钟",["SystemClock"],"待适配 · 桌面补丁"],"ClonedPuffin-StakeMix":["赌注混搭",["stakemix"],"缺少前置 Galdur"],"Dee9c-FoolsDisplay":["愚者提示",["FoolsDisplay"],"暂未通过手机验证"],"hongjr03-HandBoxSelect":["手牌框选",["HandBoxSelect"],"待适配 · 桌面补丁"],"JCMexplains-BestHandAdvisor":["最佳出牌助手",["BestHand"],"暂未通过手机验证"],"jfmmm-MobileLikeDragging":["触控拖牌",["lovely-compat-jfmmm-MobileLikeDragging"],"待适配 · 桌面补丁"],"kians322315-SpeedTweaks":["计分提速",["SpeedTweaks"],"暂未通过手机验证"],"KityZone-FusionJokers":["融合小丑",["FusionJokers"],"暂未通过手机验证"],"Liafonx-SaveRewinder":["存档回溯",["save_rewinder"],"待适配 · 桌面补丁"],"MathIsFun0-Ankh":["安卡计时",["Ankh"],"待适配 · 桌面补丁"],"MegaDev-JevilsCard":["杰维尔",["JEVILJOKER"],"暂未通过手机验证"],"MidwayPerf":["流畅模式",["MidwayPerf"],"暂未通过手机验证"],"MidwayTouch":["横屏触控",["MidwayTouch"],"电脑串流专用"],"Mistyk1-Showdown":["决胜时刻",["showdown"],"待适配 · 桌面补丁"],"NeonCircus":["霓虹马戏团",["NeonCircus"],"待适配 · 桌面补丁"],"nh6574-JokerDisplay":["小丑牌信息栏",["JokerDisplay"],"待适配 · 桌面补丁"],"nh6574-PlayLog":["牌局日志",["PlayLog"],"待适配 · 桌面补丁"],"Nice_Cream-Skipper_Penguin":["企鹅队长",["SkipperPenguin"],"暂未通过手机验证"],"NickTG-BlessedDeck":["祝福牌组",["BlessedDeck"],"暂未通过手机验证"],"NickTG-BossBounties":["头目悬赏",["BossBounties"],"暂未通过手机验证"],"NickTG-BossRush":["头目连战",["BossRush"],"待适配 · 桌面补丁"],"NickTG-ChristmasDeck":["圣诞牌组",["ChristmasDeck"],"暂未通过手机验证"],"NickTG-CursedDeck":["诅咒牌组",["CursedDeck"],"暂未通过手机验证"],"NickTG-JokerCrafting":["小丑合成",["JokerCrafting"],"暂未通过手机验证"],"NickTG-JokerFusion":["小丑融合",["JokerFusion"],"暂未通过手机验证"],"NickTG-ShopFilter":["商店筛选",["ShopFilter"],"暂未通过手机验证"],"nosidda_mods-HandScorePreview":["手牌得分预览",["HandScorePreview"],"暂未通过手机验证"],"nostalgia_garden-CapybaraJokers":["水豚小丑",["capybarajokers"],"需要桌面文件接口"],"RADUOLOGY-Lord_Minimus":["迷你领主",["lord_minimus"],"暂未通过手机验证"],"ScrimpScrampi-Restart_Run_Button":["自动重开联动 / 重新开局",["BrainstormRerollButton","RestartRunButton"],"暂未通过手机验证"],"SirMaiquis-StickersAlwaysShown":["常显贴纸",["StickersAlwaysShown"],"待适配 · 桌面补丁"],"SirMaiquis-TagManager":["标签管理",["TagManager"],"暂未通过手机验证"],"SleepyG11-Handy":["快捷操作助手",["Handy"],"待适配 · 桌面补丁"],"smods-26.1223.0":["Steamodded 框架",["Steamodded"],"待适配 · 桌面补丁"],"SpawnerButton":["修改器",["lovely-compat-SpawnerButton"],"待适配 · 桌面补丁"],"StartKit":["开局自定义",["StartKit"],"暂未通过手机验证"],"StrongJokers":["午夜游园会",["StrongJokers"],"待适配 · 桌面补丁"],"stupxd-Cartomancer":["牌组管理与优化",["cartomancer"],"待适配 · 桌面补丁"],"theAstra-Maximus":["极盛",["Maximus"],"待适配 · 桌面补丁"],"TwistedDreamsxxx-JokersDrawer":["小丑牌抽屉",["JokersDrawer"],"暂未通过手机验证"],"vlrm_team-MuteOnFocusLoss":["失去焦点时静音",["mute_on_focus_loss"],"暂未通过手机验证"],"YourAverageMiata-MinosPrime":["米诺斯",["MINOSPRIME"],"暂未通过手机验证"]}, extras=["StartKit","Nice_Cream-Skipper_Penguin","RADUOLOGY-Lord_Minimus","KityZone-FusionJokers","NickTG-BlessedDeck","NickTG-ChristmasDeck","NickTG-CursedDeck","NickTG-BossBounties","NickTG-JokerFusion","MegaDev-JevilsCard","YourAverageMiata-MinosPrime","SirMaiquis-TagManager","Dee9c-FoolsDisplay"];
+   const core=['NeonCircus','StrongJokers','SpawnerButton','jfmmm-MobileLikeDragging','MidwayPerf'];
+   const supports=new Set(core.concat(extras));
+   const engine='smods-26.1223.0', drag=core[3];
+   const key='LocalArcade.mobileMods.v1', defaults=k=>core.includes(k)||k===engine;
+   let choices={}, library=[], taken=new Set(), customIds=new Set(), writes=Promise.resolve(), failure;
+   try {const o=JSON.parse(localStorage.getItem(key)||'{}');for(const id of supports)if(typeof o[id]==='boolean')choices[id]=o[id]} catch{}
+   const on=k=>choices[k]??defaults(k);
+   function ready(x){
+     library=x?.profile&&Array.isArray(x.mods)?[...new Set(x.mods.map(m=>m.name).filter(n=>typeof n==='string'))]:[];
+   }
+   function seen(list){
+     customIds=new Set(list.map(x=>x.id));
+     const ids=new Set(list.map(x=>x.id.toLowerCase()));
+     taken=new Set(extras.filter(k=>names[k]?.[1].some(id=>ids.has(id.toLowerCase()))));
+   }
+   function rows(){
+     const list=library.map(id=>{
+       const [name,,reason]=names[id]||[id,[],'未适配此版本'];
+       const supported=supports.has(id)&&!taken.has(id);
+       return {id,name,enabled:supported?on(id):id===engine,lock:supported?'':taken.has(id)?'已在自定义列表':id===engine?'运行框架':reason};
+     });
+     const group=a=>a.enabled?0:a.lock?2:1;
+     return list.sort((a,b)=>group(a)-group(b));
+   }
+   function storeChoice(id,value){
+     if(!supports.has(id)||!library.includes(id)||taken.has(id))throw Error('此项目暂不支持切换');
+     const next={...choices,[id]:!!value};
+     if(value===defaults(id))delete next[id];
+     try{localStorage.setItem(key,JSON.stringify(next))}catch{throw Error('未保存，请检查 Safari 的网站储存权限')}
+     choices=next;
+   }
+   function reset(){
+     try{localStorage.removeItem(key)}catch{throw Error('未能恢复开关')}
+     choices={};
+   }
+   function signal(s){
+     if(typeof s!=='string'||!s.startsWith('@pm771|'))return false;
+     const [,raw,bit]=s.trim().split('|');
+     if(!raw||!['0','1'].includes(bit))return true;
+     const id=raw.replace(/^lovely-compat-/,'');
+     if(id.startsWith('custom_')&&customIds.has(id.slice(7))){
+        writes=writes.then(()=>Addons.toggle(id.slice(7),bit==='1')).catch(()=>{failure='自定义模组开关未保存，请在游戏库重试。'});
+     }else try{storeChoice(id,bit==='1')}catch(e){failure=e.message}
+     if(failure)printError(failure);
+     return true;
+   }
+   function printError(text){
+     if(typeof document==='undefined')return;
+     const warn=document.getElementById('mod-warning');
+     if(warn){warn.hidden=false;warn.textContent=text}
+   }
+   function plan(profile){
+     const options=extras.filter(k=>library.includes(k)&&!taken.has(k));
+     const dirs=[...profile.include,...options], disabled=dirs.filter(k=>supports.has(k)&&!on(k));
+     const off=new Set(disabled);
+     // Stable bit assignments. Never redirect a default run, or one where
+     // only input, the trainer, or performance preferences have changed.
+     const bits=['NeonCircus','StrongJokers',...["StartKit","Nice_Cream-Skipper_Penguin","RADUOLOGY-Lord_Minimus","KityZone-FusionJokers","NickTG-BlessedDeck","NickTG-ChristmasDeck","NickTG-CursedDeck","NickTG-BossBounties","NickTG-JokerFusion","MegaDev-JevilsCard","YourAverageMiata-MinosPrime","SirMaiquis-TagManager","Dee9c-FoolsDisplay"]];
+     const mask=bits.reduce((m,k,i)=>m+((i<2?off.has(k):options.includes(k)&&on(k))?2**i:0),0);
+     const run=mask?'save_pocket_'+mask.toString(16)+'.jkr':'save.jkr';
+     const deny='{'+disabled.map(k=>'['+JSON.stringify(k)+']=true').join(',')+'}';
+     const labels='{'+dirs.filter(k=>!!names[k]).map(k=>'['+JSON.stringify(k)+']='+JSON.stringify(names[k][0])).join(',')+'}';
+     function after(name,buf){
+        if(name==='Mods/Dee9c-FoolsDisplay/assets/shaders/fools.fs')
+           return fflate.strToU8(fflate.strFromU8(buf).replace('tex.a > 0)','tex.a > 0.0)'));
+        if(!profile.patches[name]&&!name.startsWith('Mods/'+engine+'/src/'))return buf;
+        if(!['main.lua','game.lua','cardarea.lua','functions/UI_definitions.lua','engine/controller.lua','functions/button_callbacks.lua','engine/save_manager.lua','functions/misc_functions.lua','Mods/'+engine+'/src/preflight/loader.lua','Mods/'+engine+'/src/ui.lua','Mods/'+engine+'/src/utils.lua','Mods/'+engine+'/src/utils/run_select.lua'].includes(name))return buf;
+        let s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(buf);
+        const once=(re,cb)=>{
+          let n=0;
+          s=s.replace(re,(...args)=>{n++;return cb(...args)});
+          if(n!==1)throw Error('模组开关与本地版本不匹配 '+name+' '+n);
+        };
+        if(run!=='save.jkr')s=s.replace(/(['"])(\/?)save\.jkr\1/g,(_,q,slash)=>q+slash+run+q);
+        if(off.has(drag)){
+          if(name==='functions/UI_definitions.lua')once(/tabs\[#tabs\+1\] = \{\s*label = '拖动',[\s\S]*?tab_definition_function_args = 'Dragging'\s*\}/g,()=>'');
+          if(name==='cardarea.lua')once(/if not G.SETTINGS.enable_action_buttons and self.config.type ~= 'hand' then return false end/g,()=>'');
+          if(name==='engine/controller.lua'){
+             s=s.replace('and G.SETTINGS.enable_drag_select then','and false then')
+                .replace(/create_drag_target_from_card\(self\.dragging\.target\)/g,'');
+          }
+        }
+        if(name.endsWith('/src/preflight/loader.lua')){
+           // This launch has its own definitive list. Ignore both stale
+           // mobile restart markers and the desktop-only blacklist file.
+           once(/local function readBlacklist\(force\)/g,x=>x+'\n    do return '+deny+' end');
+        }else if(name.endsWith('/src/ui.lua')){
+           once(/if modInfo\.should_enable == nil then/g,x=>'local mobileLabels='+labels+'\n    '+x);
+           once(/local mod_name = modInfo\.name/g,x=>x+'\n    if G.SETTINGS.language=="zh_CN" and mobileLabels[modInfo.blacklist_name] then mod_name=mobileLabels[modInfo.blacklist_name] end');
+           once(/function\(_set_toggle\)\s*if not modInfo\.should_enable then[\s\S]*?SMODS\.full_restart = SMODS\.full_restart \+ toChange\s*end\)/g,
+             ()=>"function(_set_toggle)\n   print('@pm771|'..(modInfo.blacklist_name or modInfo.id)..'|'..(modInfo.should_enable and '1' or '0'))\nend)");
+           once(/if SMODS\.full_restart and SMODS\.full_restart ~= 0 then[\s\S]*?SMODS\.restart_game\(\)\s*end/g,()=>'SMODS.full_restart=0');
+           once(/label = \{ localize\('b_mod_list'\) \}/g,()=>"label = {'手机模组 · 下次启动生效'}");
+           s=s.replace('button = "openModsDirectory"','button = "pt_mobile_mod_info"');
+           s+="\nG.FUNCS.pt_mobile_mod_info=function() end\n";
+        }else if(name.endsWith('/src/utils.lua')){
+           // Never kill web save and audio workers to invoke a desktop binary.
+           once(/function SMODS\.restart_game\(\)/g,x=>x+"\n    do print('[Mobile] 请退出到游戏库后重新启动') return false end");
+        }else if(name==='main.lua'){
+           s=s.replace('if nc==9 and mj==102 and ed==5 and type(G.FUNCS.open_spawner)==\'function\' then',
+              'if nc=='+(off.has('NeonCircus')?0:9)+' and mj=='+(off.has('StrongJokers')?0:102)+' and ed=='+(off.has('StrongJokers')?0:5)+' and type(G.FUNCS.open_spawner)=='+(off.has('SpawnerButton')?"'nil'":"'function'")+' then');
+           if(off.has('SpawnerButton'))once(/if G\.SPAWNER and G\.SPAWNER\.input_key[\s\S]*?G\.FUNCS\.open_spawner\(\)\s*return\s*end/g,()=>'');
+        }else if(name==='engine/controller.lua'){
+           if(off.has(drag))once(/function Controller:set_HID_flags\(HID_type, button\)/g,x=>x+"\n    if HID_type=='touch' then HID_type='mouse' end");
+           if(off.has('SpawnerButton'))once(/if key == 'f' then\s*G\.FUNCS\.open_spawner\(\)\s*end\s*if G\.OVERLAY_MENU and G\.OVERLAY_MENU\.spawner then[\s\S]*?G\.FUNCS\.spawner_page_next\(\) end\s*end/g,()=>'');
+        }else if(name==='game.lua'&&off.has('SpawnerButton')){
+           once(/self\.spawner_button = UIBox\{[\s\S]*?\n\s*\}\s*(?=self\.HUD_blind = UIBox)/g,()=>'self.spawner_button=nil\n    ');
+        }else if(name==='functions/UI_definitions.lua'&&off.has('SpawnerButton')){
+           once(/^G\.SPAWNER = G\.SPAWNER or \{\}[\s\S]*$/gm,()=>'');
+        }
+        return fflate.strToU8(s);
+     }
+     return {dirs,after,trainer:!off.has('SpawnerButton')};
+   }
+   return Object.freeze({ready,rows,seen,storeChoice,reset,signal,plan,flush:()=>writes});
+ })();
+ window.PocketMods=PocketMods;
+
  function patcher(profile,{keepCRT=true,highFrame=false}={}){
     if(!profile)return {include:name=>name.startsWith('Mods/'),apply:(name,bytes)=>bytes,check(){}};
-    const seen=new Set(), allowed=new Set(profile.include);
-    const include=name=>name.startsWith('Mods/')&&allowed.has(name.split('/')[1]);
-    function apply(name,bytes){return mobileOverlay(name,boundRetries(name,overlay(name,bytes)),keepCRT,highFrame)}
+    const mobile=PocketMods.plan(profile),seen=new Set(), allowed=new Set(mobile.dirs);
+    const include=name=>name.startsWith('Mods/')&&!name.endsWith('/.lovelyignore')&&!(name.startsWith('Mods/NickTG-')&&name.endsWith('/manifest.json'))&&allowed.has(name.split('/')[1]);
+    function apply(name,bytes){return mobile.after(name,mobileOverlay(name,boundRetries(name,overlay(name,bytes)),keepCRT,highFrame,mobile.trainer))}
     function overlay(name,bytes){
        if(!Object.hasOwn(profile.patches,name))return bytes;
        if(seen.has(name))throw Error('重复模块 '+name);

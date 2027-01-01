@@ -450,6 +450,7 @@ function finishOpening(){
  $('fps').hidden=!showFPS;
 }
 const log=s=>{
+ if(PocketMods.signal(s))return;
  if(typeof s==='string'&&s.startsWith('@pkey|')){PocketKeyboard.receive(s);return}
  if(typeof s==='string'&&s.startsWith('@ptable|')){
   try{tableAudio.message(s)}catch(e){console.warn('音频事件未完成',e.name)}
@@ -465,6 +466,7 @@ function ready(x,persist){
  $('msg').textContent=x.name+' · '+((x.blob.size||x.blob.byteLength)/1048576).toFixed(1)+' MiB'+(x.profile?' · 已适配':'');
  $('hint').textContent=(persist?'已保存至此浏览器。':'未保存，关闭后需重选。')+(x.profile?'横放手机后启动。':x.mods.length?'如需运行 MOD，请再选择 .mprofile 适配文件。':'请横放手机。');
  $('crt').hidden=!x.profile;
+ PocketMods.ready(x);
  LibraryUI.ready(x);
 }
 async function stored(){
@@ -519,6 +521,7 @@ async function returnToLibrary(runtime){
  closingPlayer=true;
  try{
   runtime?.pauseMainLoop?.();
+  await PocketMods.flush();
   // A suspended context still belongs to this page. Release both mixers
   // before navigating so they cannot interrupt the next launch on iOS.
   await Promise.race([
@@ -552,6 +555,7 @@ $('play').onclick=async()=>{
  await pauseForPaint();
  fitTable();
  const profile=library.profile?await ModProfile.parse(library.profile):null;
+ if(profile)PocketMods.seen(await Addons.list().catch(()=>[]));
  const overlay=ModProfile.patcher(profile,{keepCRT,highFrame:quality===4});
  const custom=profile&&LibraryUI.enabled()?await Addons.prepare([...LibraryUI.reservedIds,'ncirc','mjpk']):null;
  step(2,'正在展开本地游戏');
@@ -627,8 +631,8 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.7'))return false;
-    const cache=await caches.open('local-player-7.7');
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.7.1'))return false;
+    const cache=await caches.open('local-player-7.7.1');
     const all=['./','./index.html','./player.js','./keyboard.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }
