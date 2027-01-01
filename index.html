@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'unsafe-inline'; font-src 'self' data:">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#102824">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.png">
+<title>掌上牌桌</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#071a20;--paper:#fff6d8;--gold:#ffdb76;--muted:#b3d8cd;--pad:clamp(12px,3.6vh,23px);--gap:clamp(8px,2.6vh,18px)}
+html,body{margin:0;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+body{background:#071617;color:var(--paper);font:600 clamp(13px,2.1vw,16px)/1.45 system-ui,"PingFang SC","Microsoft Yahei",sans-serif;display:grid;place-items:center;height:100vh;height:100dvh}
+[hidden]{display:none!important}
+canvas{width:100vw;height:100vh;height:100dvh;touch-action:none;display:block;background:#000;position:fixed;inset:0}
+#home{position:fixed;inset:0;z-index:3;display:grid;overflow:auto;overscroll-behavior:contain;
+ padding:max(var(--gap),env(safe-area-inset-top)) max(calc(var(--gap) + 4px),env(safe-area-inset-right)) max(calc(var(--gap) + 5px),env(safe-area-inset-bottom)) max(calc(var(--gap) + 4px),env(safe-area-inset-left));
+ background:repeating-linear-gradient(0deg,#0002 0 1px,transparent 1px 4px),repeating-linear-gradient(45deg,transparent 0 5px,#abffdf08 5px 7px),radial-gradient(ellipse at 33% 23%,#2e8368,#145247 60%,#0b3537)}
+.shelf{width:min(100%,958px);min-width:0;align-self:center;justify-self:center}
+header{display:flex;gap:var(--pad);align-items:center;justify-content:space-between;margin-bottom:var(--gap);padding:0 1px}
+h1,h2,p{margin:0}h1{font-weight:1000;letter-spacing:.06em;font-size:clamp(25px,7.6vh,43px);text-shadow:0 .07em #be743c,0 .15em #092c2c;white-space:nowrap;color:var(--gold);line-height:1.25}
+h1:before{display:inline-block;content:"";width:.62em;height:.74em;background:#ff7058;margin:0 .32em 0 .08em;clip-path:polygon(40% 0,60% 0,60% 15%,80% 15%,80% 33%,100% 33%,100% 67%,80% 67%,80% 85%,60% 85%,60% 100%,40% 100%,40% 85%,20% 85%,20% 67%,0 67%,0 33%,20% 33%,20% 15%,40% 15%);vertical-align:.02em}
+#install{font-size:clamp(12px,1.8vw,14px);text-align:right;line-height:1.35;max-width:58%;color:#d4f6dc;text-shadow:0 2px #113b35}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:calc(var(--gap) + 2px)}
+.panel{padding:var(--pad);display:flex;flex-direction:column;gap:var(--gap);min-width:0;background:#173539;border:3px solid var(--ink);border-radius:8px;box-shadow:inset 0 3px #507468,inset 0 -3px #10252d,0 5px #08282c}
+.left{background:radial-gradient(ellipse at top,#31635c,#18393d 75%);text-align:center;align-items:stretch;justify-content:center}
+.art{display:block;width:100%;height:clamp(58px,21vh,160px);filter:drop-shadow(0 4px #0a282d);flex:1 0 auto}
+.title,.actions,.row,.buttons{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.title{min-height:34px}h2{font:900 clamp(16px,2.5vw,21px)/1.3 system-ui,sans-serif;text-shadow:0 2px var(--ink);white-space:nowrap}
+#msg{overflow-wrap:anywhere;text-wrap:pretty}
+.fine,#hint{color:var(--muted);font-size:clamp(12px,1.78vw,14px);line-height:1.4}
+button{cursor:pointer;appearance:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;border:0;border-radius:5px;font-family:inherit;font-weight:800;font-size:inherit;line-height:1.15;min-height:clamp(38px,10vh,50px);padding:8px 12px;color:white;white-space:nowrap;background:#237eac;box-shadow:inset 0 3px #ffffff33,0 4px #104562,0 5px var(--ink);text-shadow:0 2px #0004}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{cursor:default;filter:saturate(.4);opacity:.58}
+button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0004,0 1px var(--ink)}
+.actions{padding-bottom:4px}.actions button{flex:1}#play,#pick:not(.alt),.danger{background:#d94940;box-shadow:inset 0 3px #ff8364,0 4px #8a2f34,0 5px var(--ink)}
+#play,#pick:not(.alt){font-size:1.12em}
+#back{position:fixed;right:max(6px,env(safe-area-inset-right));top:max(4px,env(safe-area-inset-top));opacity:.65;z-index:2;font-size:12px;min-height:30px;padding:5px 10px}
+#log{font:12px/1.3 monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#ffb798;max-height:18vh;overflow:auto;text-align:left}#log:empty{display:none}
+.switch{background:transparent;box-shadow:none;padding:3px 1px;display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);min-height:34px}
+.switch:after{content:"";display:inline-block;width:36px;height:20px;border-radius:4px;background:linear-gradient(#f0e6cc,#f0e6cc) no-repeat 3px 3px / 14px 14px,#405359;box-shadow:inset 0 2px #0004,0 0 0 2px var(--ink)}
+.switch[aria-checked=true]{color:#9cecc6}.switch[aria-checked=true]:after{background:linear-gradient(#fff8d5,#fff8d5) no-repeat 19px 3px / 14px 14px,#19885d}
+#mods{display:flex;flex-direction:column;flex:auto;overflow:auto;overscroll-behavior:contain;border:2px solid #0e252b;box-shadow:inset 0 3px #061d2466,0 2px #507368;background:#112b30;border-radius:5px;min-height:65px;height:clamp(75px,22vh,155px);padding:0 9px;scrollbar-width:thin}
+.empty{display:grid;place-items:center;text-align:center;margin:auto;color:var(--muted);gap:4px;padding:7px 0;font-size:13px}
+.empty svg{width:40px;height:30px;display:block}
+.row{min-height:54px;flex-shrink:0;padding:5px 0}.row+.row{border-top:2px dashed #355051}
+.row div{min-width:0;flex:1;overflow-wrap:anywhere}.row small{display:block;color:var(--muted);font:500 12px/1.5 ui-monospace,monospace}
+.row .danger,.row .cancel{font-size:12px;min-height:32px;padding:6px 8px}.row strong{color:var(--gold)}
+#status{color:var(--gold);font-size:13px;overflow-wrap:anywhere;max-height:60px;overflow:auto}
+.buttons{padding-bottom:4px}.buttons button{width:100%}
+@media(orientation:portrait){
+ canvas{inset:auto;transform:rotate(90deg);width:100vh;width:100dvh;height:100vw}
+ :root{--gap:11px;--pad:16px}body{font-size:15px}.shelf{max-width:490px}
+ .columns{grid-template-columns:100%}header{gap:10px}h1{font-size:clamp(22px,6.6vw,32px)}#install{font-size:12px}
+ .art{height:clamp(65px,14vh,115px)}#mods{height:clamp(94px,17vh,164px)}
+}
+@media(orientation:landscape) and (max-height:370px){
+ :root{--gap:7px;--pad:10px}.art{height:51px}.title{min-height:30px}.switch{min-height:31px}
+ #mods{height:66px}.empty{padding:5px 0;gap:2px}.empty svg{height:24px}button{min-height:35px}
+ .row{min-height:48px}.fine,#hint,#install{font-size:12px}
+}
+@media(orientation:portrait) and (max-height:680px){
+ :root{--gap:8px;--pad:11px}.art{height:59px}.buttons button,.actions button{min-height:38px}
+ #mods{height:75px}.row{min-height:49px}.title{min-height:31px}.switch{min-height:31px}
+}
+</style>
+</head>
+<body>
+<canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
+<button hidden id="back">退出</button>
+<main id="home">
+ <div class="shelf">
+ <header><h1>掌上牌桌</h1><div id="install" role="status">仅存本机</div></header>
+ <div class="columns">
+ <section class="panel left" aria-label="本地游戏">
+ <svg class="art" viewBox="0 0 136 64" shape-rendering="crispEdges" aria-hidden="true">
+ <defs>
+  <g id="face">
+   <path fill="#09282b" d="M-19-28h38v2h2v52h-2v2h-38v-2h-2v-52h2z"/>
+   <path fill="#ffe1a1" d="M-17-26h34v2h2v48h-2v2h-34v-2h-2v-48h2z"/>
+   <path fill="#fff8d9" d="M-17-26h34v2h2v44h-2v2h-34v-2h-2v-44h2z"/>
+   <path fill="currentColor" d="M-15-22h5v5h-5zM10 13h5v5h-5z"/>
+  </g>
+  <path id="spark" fill="#ffdb76" d="M-1-5h2v4h4v2h-4v4h-2v-4h-4v-2h4z"/>
+ </defs>
+ <g transform="translate(44 34) rotate(-20)" color="#236d92"><use href="#face"/><path fill="currentColor" d="M-14-8h10v16h-10zM-11-12h4v24h-4z"/></g>
+ <g transform="translate(92 34) rotate(20)" color="#c84234"><use href="#face"/><path fill="currentColor" d="M11-11h3v6h3v4h-3v6h-3z"/></g>
+ <g transform="translate(68 29)" color="#ce4434"><use href="#face"/>
+  <path fill="#dd4638" d="M-3-17h6v4h4v5h4v12h-4v5h-4v4h-6v-4h-4v-5h-4v-12h4v-5h4z"/>
+  <path fill="#ff8e57" d="M-3-13h4v4h-4v5h-4v-5h4z"/>
+  <path fill="#a9303b" d="M-2 9h4v-4h4v-5h5v4h-4v5h-4v4h-5z"/>
+ </g>
+ <use href="#spark" x="13" y="24"/><use href="#spark" x="117" y="9"/><use href="#spark" x="128" y="43"/>
+ <path fill="#bce7ce" d="M3 42h3v3H3zM18 7h3v3h-3zM126 20h3v3h-3z"/>
+ </svg>
+ <p id="msg" role="status">正在检查本地游戏库…</p>
+ <input id="file" type="file" hidden multiple>
+ <div class="actions"><button id="play" hidden>横屏启动</button><button id="pick">导入本地文件</button></div>
+ <p id="hint">可同时选取 .mpack 和 .mprofile，仅保存在此设备。也支持 .love。</p>
+ <div id="log"></div>
+ </section>
+ <section class="panel right" aria-labelledby="mod-title">
+ <div class="title"><h2 id="mod-title">自定义 MOD</h2><button class="switch" id="master" role="switch" aria-label="启用自定义 MOD" aria-checked="false" disabled>已关闭</button></div>
+ <div id="mods" aria-label="模组列表">
+ <div class="empty" id="empty">
+ <svg viewBox="0 0 40 30" shape-rendering="crispEdges" aria-hidden="true">
+ <path fill="#629d94" d="M1 4h3V1h13v3h4v3h15v21H1z"/>
+ <path fill="#fcdf8f" d="M9 9h22v12H9z"/>
+ <path fill="#348370" d="M2 27v-5h2v-6h2v-3h33v6h-2v6h-2v4H2z"/>
+ <path fill="#b1e7c7" d="M19 16h3v4h4v2h-4v4h-3v-4h-4v-2h4z"/></svg>
+ <span id="empty-text">请先导入网页适配包</span>
+ </div>
+ </div>
+ <p id="status" role="status" hidden></p>
+ <div class="buttons"><input type="file" id="addon-file" accept=".zip,application/zip" hidden><button id="add" disabled>＋ 导入 MOD ZIP</button></div>
+ <p class="fine">只导入你信任的纯 Lua Steamodded 模组。启动游戏时会执行模组代码。</p>
+ </section>
+ </div>
+ </div>
+</main>
+<script src="fflate.js"></script><script src="love.js"></script><script src="compat.js"></script><script src="addons.js"></script><script src="modprofile.js"></script><script src="library-ui.js"></script><script src="player.js"></script>
+</body>
+</html>
+

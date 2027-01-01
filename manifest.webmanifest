@@ -1,0 +1,16 @@
+{
+  "name": "掌上牌桌",
+  "short_name": "掌上牌桌",
+  "description": "横屏运行本地导入的游戏和模组，支持离线启动。",
+  "lang": "zh-CN",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "theme_color": "#102824",
+  "background_color": "#102824",
+  "icons": [
+    {"src":"./icon.png","type":"image/png","sizes":"192x192","purpose":"any"}
+  ]
+}
