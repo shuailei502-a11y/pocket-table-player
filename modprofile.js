@@ -250,11 +250,47 @@ do
     end
 end
 `;
+ // A pulse belongs to one card and never enters its save or hit box.
+ // Use the same clock and pivot for the face, back, shadow and editions.
+ const cardPulse=`
+local pocketKicks=setmetatable({}, {__mode='k'})
+function __pocketKick(card, strength)
+    local area=card.area
+    if not area or G.SETTINGS.reduced_motion or G.SETTINGS.paused or not G.TIMERS then return end
+    if area~=G.hand and area~=G.play and area~=G.jokers and area~=G.consumeables
+       and area~=G.pack_cards and area~=G.shop_jokers and area~=G.shop_booster and area~=G.shop_vouchers then return end
+    local t=G.TIMERS.REAL
+    local k=pocketKicks[card]
+    if k and k.area==area and t>=k.start and t-k.start<0.07 then
+        k.strength=math.max(k.strength,strength)
+        return
+    end
+    pocketKicks[card]={start=t, strength=strength, area=area}
+end
+local function pocketDrawKick(card,k)
+    local t=G.TIMERS.REAL-k.start
+    if t<0 or t>=0.36 or card.area~=k.area or G.SETTINGS.reduced_motion then
+        pocketKicks[card]=nil
+        return
+    end
+    if G.SETTINGS.paused or card.states.drag.is then return end
+    local v,lg=card.VT,love.graphics
+    local x,y=v.x+v.w/2,v.y+v.h/2
+    local amount=(1-t/0.36)*k.strength
+    local turn=math.cos(t*36)*amount*(card.ID%2==0 and 1 or -1)
+    -- Show the jump immediately, including a score lasting only one frame.
+    local lift=math.abs(math.sin(0.62+20*t))*amount*amount
+    lg.translate(x+v.w*0.037*turn,y-v.h*0.145*lift)
+    lg.rotate(0.103*turn)
+    lg.scale(1+0.06*lift)
+    lg.translate(-x,-y)
+end
+`;
  // Apply these narrowly scoped adjustments only to the authenticated
  // local profile. Never change the user's imported files or custom mods.
  function mobileOverlay(name,data,keepCRT,highFrame){
     if(!['Mods/smods-26.1223.0/src/card_draw.lua','engine/ui.lua','game.lua','main.lua','engine/event.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
-      'functions/UI_definitions.lua','functions/button_callbacks.lua','functions/common_events.lua'].includes(name))return data;
+      'functions/UI_definitions.lua','functions/button_callbacks.lua','functions/common_events.lua','functions/misc_functions.lua'].includes(name))return data;
     let s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data);
     const edit=(find,repl,n=1)=>{
        if((s.match(find)||[]).length!==n)throw Error('手机适配版本不匹配 '+name);
@@ -347,18 +383,37 @@ end
     end
     $&`);
        break;
+    case 'functions/misc_functions.lua':
+       // prep_draw has its own transform stack. Limit the extra motion to
+       // the card sprites, leaving labels, controls and the table stationary.
+       edit(/function prep_draw\(moveable, scale, rotate, offset\)/g,cardPulse+'$&');
+       edit(/love\.graphics\.scale\(G\.TILESCALE\*G\.TILESIZE\)/g,`$&
+    local owner=moveable.role and moveable.role.draw_major
+    local kick=owner and pocketKicks[owner]
+    if kick then pocketDrawKick(owner,kick) end`);
+       break;
     case 'cardarea.lua':
        // Native per-card motion uses real time, independently of game speed.
-       // Soften the amplitude while retaining each card's phase and fan.
-       edit(/\(G\.SETTINGS\.reduced_motion and 0 or 1\)(?=\*0\.\d+\*math\.sin\([^()]*G\.TIMERS\.REAL)/g,
-         '(G.SETTINGS.reduced_motion and 0 or 0.8)',11);
+       // About a pixel of travel on a phone. Keep the fan and drag logic.
+       edit(/0\.02\*math\.sin\(2\*G\.TIMERS\.REAL\+card\.T\.x/g,
+         '0.029*math.sin(2.7*G.TIMERS.REAL+card.T.x',5);
+       edit(/0\.03\*math\.sin\(0\.666\*G\.TIMERS\.REAL\+card\.T\.x/g,
+         '0.047*math.sin(2.05*G.TIMERS.REAL+card.T.x',4);
        edit(/15\*G\.real_dt/g,'math.min(1,15*G.real_dt)',2);
        break;
     case 'card.lua':
     case 'Mods/smods-26.1223.0/src/card_draw.lua':
        // Apply the same gentle tilt with and without Steamodded.
        edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = G.SETTINGS.reduced_motion and 0 or 0.16');
-       if(name==='card.lua')break;
+       if(name==='card.lua'){
+          edit(/function Card:highlight\(is_higlighted\)/g,`$&
+    if is_higlighted and not self.highlighted then __pocketKick(self,0.82) end`);
+          edit(/function Card:set_card_area\(area\)\s+self\.area = area/g,`$&
+    if area and area==G.play then __pocketKick(self,0.88) end`);
+          edit(/function Card:juice_up\(scale, rot_amount\)/g,`$&
+    if not scale or scale>=0.1 then __pocketKick(self,1) end`);
+          break;
+       }
        if(highFrame){
           edit(/^function Card:draw\(layer\)/gm,`local pocketCheck = SMODS.DrawStep.check_conditions
 local pocketDrawFrame, pocketSteps, pocketKeys, pocketCount, pocketOnlyShadow
