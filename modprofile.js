@@ -252,7 +252,7 @@ end
  // Apply these narrowly scoped adjustments only to the authenticated
  // local profile. Never change the user's imported files or custom mods.
  function mobileOverlay(name,data,keepCRT,highFrame){
-    if(!['Mods/smods-26.1223.0/src/card_draw.lua','engine/ui.lua','game.lua','main.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
+    if(!['Mods/smods-26.1223.0/src/card_draw.lua','engine/ui.lua','game.lua','main.lua','engine/event.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
       'functions/UI_definitions.lua','functions/button_callbacks.lua','functions/common_events.lua'].includes(name))return data;
     let s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data);
     const edit=(find,repl,n=1)=>{
@@ -279,15 +279,41 @@ end
                     G.CONTROLLER.L_cursor_queue.pocketRelease=pocketRelease
                 end`);
        break;
+    case 'engine/event.lua':
+       // Extra passes are for gameplay time only. No rerun of real-time,
+       // unlock or tutorial queues, and no changes to the real 60 Hz gate.
+       edit(/function EventManager:update\(dt, forced\)/g,'function EventManager:update(dt, forced, pocketStep)');
+       edit(/(for k, v in pairs\(self\.queues\) do\s+local blocked = false\s+local i\s*=\s*)1/g,
+         '$1(pocketStep and k~="base") and (#v+1) or 1');
+       edit(/v\[i\]:handle\(results\)/g,`
+                local item=v[i]
+                if pocketStep and (item.timer~='TOTAL' or item.trigger=='condition' or
+                     item.__pocketWaitFrame==G.FRAMES.MOVE) then
+                    results.blocking=item.blocking
+                else
+                    item:handle(results)
+                    if results.time_done and not results.completed and item.timer=='TOTAL' then
+                        -- A polling callback waiting on an external change is not a timer.
+                        item.__pocketWaitFrame=G.FRAMES.MOVE
+                    end
+                end
+             `);
+       break;
     case 'engine/controller.lua':
        edit(/self:L_cursor_press\(self\.L_cursor_queue\.x, self\.L_cursor_queue\.y\)/g,`$&
         local up=self.L_cursor_queue.pocketRelease
         if up and self.is_cursor_down then self:L_cursor_release(up.x,up.y) end`);
        break;
     case 'functions/UI_definitions.lua':
+       // The local profile injects its trainer panel here. Profiles without it still work.
+       s=s.replace(/\{\{\.5,1,2\},\{4,8,16\}\}/g,'{{.5,1,2},{4,8,16},{32,64,128}}')
+          .replace(/('spb_speed',n,1\.3,n==speed,G\.C\.BLUE,\.25)\)/g,'$1,.37)')
+          .replace(/(push\(\{text\('游戏速度 +'\.\.speed\.\.'x',\.265,G\.C\.WHITE\)\},)\.57\)/g,'$1.45)')
+          .replace(/(push\(\{text\('重启自动恢复',\.2\)\},)\.4\)/g,'$1.28)');
+
        edit(/function create_option_cycle\(args\)/g,`$&
   if args and args.opt_callback=='change_gamespeed' then
-    args.options={0.5,1,2,4,8,16}
+    args.options={0.5,1,2,4,8,16,32,64,128}
     args.current_option=2
     for i,value in ipairs(args.options) do
       if value==G.SETTINGS.GAMESPEED then args.current_option=i;break end
@@ -421,6 +447,39 @@ $&
        edit(/(love\.graphics\.setShader\(\)\s*)(if _shadow_height then)/g,'$1end\n    $2');
        break;
     case 'game.lua':
+       // Preserve the scaled clock exactly. Feed serial delays in simulation
+       // steps, without replaying input, game:update, physics, saves or draws.
+       edit(/self\.TIMERS\.TOTAL = self\.TIMERS\.TOTAL \+ dt\*\(self\.SPEEDFACTOR\)/g,`
+    local pocketStart=self.TIMERS.TOTAL
+    local pocketAdvance=dt*self.SPEEDFACTOR
+    local pocketSteps=1
+    local pocketState=self.STATE
+    if self.SPEEDFACTOR>1 and self.STAGE==self.STAGES.RUN and not self.SETTINGS.paused
+        and not self.screenwipe and not self.OVERLAY_MENU and self.E_MANAGER.queues.base[1] then
+        local states=self.STATES
+        if pocketState==states.HAND_PLAYED or pocketState==states.NEW_ROUND or pocketState==states.DRAW_TO_HAND
+          or pocketState==states.ROUND_EVAL or pocketState==states.PLAY_TAROT
+          or pocketState==states.DISCARD or pocketState==states.SHOP
+          or (pocketState==states.SELECTING_HAND and (self.GAME.STOP_USE or 0)>0) then
+            pocketSteps=math.max(1,math.min(128,math.ceil(pocketAdvance*60)))
+        end
+    end
+    self.TIMERS.TOTAL=pocketStart+pocketAdvance/pocketSteps`);
+       edit(/self\.E_MANAGER:update\(self\.real_dt\)/g,`$&
+    if pocketSteps>1 then
+        local deadline=love.timer.getTime()+0.004
+        for tick=2,pocketSteps do
+            if self.STATE~=pocketState or self.SETTINGS.paused or self.screenwipe or self.OVERLAY_MENU
+              or not self.E_MANAGER.queues.base[1] or (tick%4==0 and love.timer.getTime()>=deadline) then break end
+            self.TIMERS.TOTAL=pocketStart+pocketAdvance*tick/pocketSteps
+            self.E_MANAGER:update(0,true,true)
+        end
+        self.TIMERS.TOTAL=pocketStart+pocketAdvance
+    end`);
+       // Keep large simulation deltas away from the visual interpolators.
+       edit(/v:animate\(self\.real_dt\*self\.SPEEDFACTOR\)/g,'v:animate(math.min(self.real_dt*self.SPEEDFACTOR,0.25))');
+       edit(/v:update\(dt\*self\.SPEEDFACTOR, self\.real_dt\)/g,'v:update(math.min(dt*self.SPEEDFACTOR,0.25), self.real_dt)');
+
        if(highFrame&&!keepCRT){
           edit(/timer_checkpoint\('primatives', 'draw'\)/g,`$&
         local hudMode=pocketDirect and __pocketHUD() or 0

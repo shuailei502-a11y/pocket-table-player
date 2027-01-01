@@ -627,8 +627,8 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6.2'))return false;
-    const cache=await caches.open('local-player-7.6.2');
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6.3'))return false;
+    const cache=await caches.open('local-player-7.6.3');
     const all=['./','./index.html','./player.js','./keyboard.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }
