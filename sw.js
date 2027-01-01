@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'local-player-7.4.1';
+const CACHE = 'local-player-7.5';
 const scope = self.registration.scope;
 const url = name => new URL(name, scope).href;
 const assets = [
@@ -35,7 +35,7 @@ async function install() {
 
 async function clearOldShells() {
   for (const name of await caches.keys()) {
-    if (!/^local-player-(?:[1-7]|7\.[1234])$/.test(name)) continue;
+    if (!/^local-player-(?:[1-7]|7\.[1234]|7\.4\.1)$/.test(name)) continue;
     const old = await caches.open(name);
     const requests = await old.keys();
     // Another player installed on this origin may use the same cache name.

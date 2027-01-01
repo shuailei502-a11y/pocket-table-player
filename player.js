@@ -1,14 +1,153 @@
 const $=id=>document.getElementById(id);
+// Only local audio from the mounted, user-selected library. Effects use a
+// bounded decode cache. Stream one track instead of decoding all tracks.
+const tableAudio=(()=>{
+ const files=new Map(),cache=new Map(),voices=new Set();
+ let ac,effects,music,media,track='',src='',requested='',rate=1,level=0;
+ let rejected=false,playing=false;
+ const clamp=(v,hi)=>Math.max(0,Math.min(Number(v)||0,hi));
+ function status(){
+  $('enable-audio').hidden=!ac||document.hidden||
+    (ac.state==='running'&&(!rejected||!requested||level===0));
+ }
+ function onTap(){
+  if(!ac||document.hidden)return;
+  if(ac.state!=='running')ac.resume().then(status,status);
+  if(media&&media.paused&&track&&level>0&&!playing)startTrack();
+ }
+ function startTrack(){
+  if(!media||playing||!track||document.hidden||!level)return;
+  const key=track;
+  playing=true;
+  media.play().then(()=>{if(key===track)rejected=false},()=>{
+    if(key===track)rejected=true;
+  }).finally(()=>{if(key===track)playing=false;status()});
+ }
+ function open(){
+  if(ac||!window.AudioContext?.prototype.decodeAudioData)return;
+  try{
+   ac=new AudioContext({latencyHint:'interactive'});
+   effects=ac.createGain();music=ac.createGain();
+   effects.connect(ac.destination);music.connect(ac.destination);
+   media=new Audio();media.loop=true;media.preload='auto';
+   media.preservesPitch=false;
+   ac.createMediaElementSource(media).connect(music);
+   ac.onstatechange=status;
+   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+   onTap();
+   const silent=ac.createBufferSource();
+   silent.buffer=ac.createBuffer(1,1,ac.sampleRate);
+   silent.connect(effects);silent.start();
+  }catch(e){console.warn('音频启动未完成',e.name);status()}
+ }
+ function remember(name,bytes){
+  if(!ac)return;
+  const m=/^resources\/sounds\/([\w-]+)\.ogg$/i.exec(name);
+  if(m)files.set(m[1],new Blob([bytes],{type:'audio/ogg'}));
+ }
+ function playEffect(key,vol,speed){
+  if(!files.has(key)||document.hidden||!(vol>0)||!effects)return;
+  if(!cache.has(key)){
+   if(cache.size>=36)cache.delete(cache.keys().next().value);
+   const file=files.get(key);
+   if(file.size>2*1024*1024)return;
+   cache.set(key,file.arrayBuffer().then(buf=>ac.decodeAudioData(buf)).catch(()=>null));
+  }
+  const at=performance.now();
+  cache.get(key).then(buffer=>{
+   if(!buffer||document.hidden||performance.now()-at>350||ac.state!=='running')return;
+   if(voices.size>=18){const oldest=voices.values().next().value;oldest.stop();voices.delete(oldest)}
+   const v=ac.createBufferSource(),gain=ac.createGain();
+   v.buffer=buffer;v.playbackRate.value=speed;gain.gain.value=vol;
+   v.connect(gain);gain.connect(effects);voices.add(v);
+   v.onended=()=>{voices.delete(v);v.disconnect();gain.disconnect()};
+   v.start();
+  }).catch(()=>{});
+ }
+ function stopTrack(){
+  if(!media)return;
+  media.pause();track='';playing=false;rejected=false;
+  if(src){media.removeAttribute('src');media.load();URL.revokeObjectURL(src);src=''}
+  status();
+ }
+ function message(s){
+  if(!ac||!media||!music||!effects)return;
+  const [,type,key,v,r]=s.split('|'),vol=clamp(v,2),speed=Math.max(0.25,clamp(r,4));
+  if(type==='fx'){effects.gain.setTargetAtTime(vol,ac.currentTime,.01);return}
+  if(type==='play'){playEffect(key,vol,speed);return}
+  if(type==='stop'){
+   requested='';stopTrack();
+   for(const voice of voices)voice.stop();
+   voices.clear();return;
+  }
+  if(type!=='track')return;
+  requested=key;level=vol;rate=speed;
+  if(!key||!files.has(key)){stopTrack();return}
+  if(level===0){media.pause();status();return}
+  if(track!==key){
+   const previous=media.currentTime||0;
+   stopTrack();track=key;src=URL.createObjectURL(files.get(key));
+   media.src=src;
+   if(previous)try{media.currentTime=previous}catch{}
+  }
+  media.playbackRate=rate;music.gain.setTargetAtTime(level,ac.currentTime,.025);
+  if(media.paused&&!rejected)startTrack();
+ }
+ $('enable-audio').onclick=onTap;
+ for(const event of ['touchend','pointerup','keydown'])document.addEventListener(event,onTap,{capture:true,passive:true});
+ document.addEventListener('visibilitychange',()=>{
+  if(!ac)return;
+  if(document.hidden){media?.pause();ac.suspend().catch(()=>{})}
+  else onTap();
+ });
+ window.addEventListener('pagehide',()=>{media?.pause()});
+ return {open,remember,message};
+})();
+// Safari exposes a native switch tap on supported iPhones, but no
+// vibration motor API. Run only once per direct finger tap, never on drag.
+let touchFeedback=true,downTap;
+try{touchFeedback=localStorage.getItem('LocalArcade.touch')!=='0'}catch{}
+function pulse(){
+ if(!touchFeedback)return;
+ try{
+  if(navigator.vibrate){navigator.vibrate(10);return}
+  const button=document.createElement('input');
+  // Some iOS releases implement the attribute without its IDL property.
+  if(!('switch' in button)&&!/iPhone|iPad|iPod/.test(navigator.userAgent))return;
+  button.type='checkbox';button.setAttribute('switch','');button.tabIndex=-1;
+  const label=document.createElement('label');
+  label.setAttribute('aria-hidden','true');
+  label.style.cssText='position:fixed;left:-80px;top:0;opacity:0;pointer-events:none';
+  label.appendChild(button);document.body.appendChild(label);
+  try{label.click()}finally{label.remove()}
+ }catch{}
+}
+$('touch-toggle').setAttribute('aria-pressed',String(touchFeedback));
+$('touch-toggle').onclick=()=>{
+ touchFeedback=!touchFeedback;
+ $('touch-toggle').setAttribute('aria-pressed',String(touchFeedback));
+ try{localStorage.setItem('LocalArcade.touch',touchFeedback?'1':'0')}catch{}
+ pulse();
+};
+$('canvas').addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'&&e.isPrimary)downTap={id:e.pointerId,x:e.clientX,y:e.clientY};
+},{passive:true});
+$('canvas').addEventListener('pointercancel',()=>{downTap=null},{passive:true});
+$('canvas').addEventListener('pointerup',e=>{
+ if(downTap&&downTap.id===e.pointerId&&Math.hypot(e.clientX-downTap.x,e.clientY-downTap.y)<10)pulse();
+ downTap=null;
+},{passive:true});
 let db,library,started=false,persisted=false;
 let failedOnce=false,painted=false,watchdog;
 // Only the framebuffer scales. The page, safe areas and pointer coordinates
 // stay in CSS pixels. Bound the cost on tablets and other oversized displays.
 const qualityButtons=Array.from(document.querySelectorAll('[data-quality]'));
-let quality=3,keepCRT=false;
+let quality=3,keepCRT=false,showFPS=true;
 try{
  const saved=Number(localStorage.getItem('LocalArcade.quality'));
  if([1,2,3].includes(saved))quality=saved;
  keepCRT=localStorage.getItem('LocalArcade.crt')==='1';
+ showFPS=localStorage.getItem('LocalArcade.showFPS')!=='0';
 }catch{}
 function viewport(){
  const vertical=innerHeight>=innerWidth;
@@ -50,6 +189,27 @@ function qualityView(){
  }
  $('definition').textContent=pixels+' · ';
  $('crt').setAttribute('aria-checked',String(keepCRT));
+ $('fps-toggle').setAttribute('aria-pressed',String(showFPS));
+}
+$('fps-toggle').onclick=()=>{
+ showFPS=!showFPS;
+ try{localStorage.setItem('LocalArcade.showFPS',showFPS?'1':'0')}catch{}
+ qualityView();
+};
+// Sample completed iterations of the LÖVE render loop, independently of
+// simulation speed. Never count a suspended/background interval as frames.
+let windowStart=0,drawn=0;
+document.addEventListener('visibilitychange',()=>{windowStart=drawn=0});
+function sampleFrame(){
+ if(document.hidden)return;
+ const t=performance.now();
+ if(!windowStart){windowStart=t;return}
+ drawn++;
+ if(t-windowStart>=1000){
+  const value=Math.round(1000*drawn/(t-windowStart))+' FPS';
+  if($('fps').textContent!==value)$('fps').textContent=value;
+  windowStart=t;drawn=0;
+ }
 }
 for(const b of qualityButtons)b.onclick=()=>{
  quality=Number(b.dataset.quality);
@@ -79,8 +239,18 @@ function finishOpening(){
  clearTimeout(watchdog);
  $('launch').hidden=true;
  $('back').hidden=false;
+ $('fps').hidden=!showFPS;
 }
-const log=s=>{console.log(String(s).slice(0,480));$('log').textContent=($('log').textContent+'\n'+s).slice(-1100)};
+const log=s=>{
+ if(typeof s==='string'&&s.startsWith('@ptable|')){
+  try{tableAudio.message(s)}catch(e){console.warn('音频事件未完成',e.name)}
+  return;
+ }
+ // Avoid a hidden DOM rewrite and a console message for every slow frame.
+ if(typeof s==='string'&&s.startsWith('LONG DT @ '))return;
+ console.log(String(s).slice(0,480));
+ $('log').textContent=($('log').textContent+'\n'+s).slice(-1100);
+};
 function ready(x,persist){
  library=x;persisted=persist;$('play').hidden=false;$('pick').textContent='更换文件';$('pick').className='alt';
  $('msg').textContent=x.name+' · '+((x.blob.size||x.blob.byteLength)/1048576).toFixed(1)+' MiB'+(x.profile?' · 已适配':'');
@@ -141,6 +311,7 @@ window.addEventListener('unhandledrejection',e=>{if(started&&!painted)failed(e.r
 $('canvas').addEventListener('webglcontextlost',()=>{if(started)failed('图形资源已中断。请返回游戏库，选择均衡或流畅后重试。')});
 $('play').onclick=async()=>{
  if(started)return;started=true;
+ if(library.profile)tableAudio.open();
  $('home').hidden=true;
  $('launch').hidden=false;
  step(1,'正在检查本机文件');
@@ -174,7 +345,8 @@ $('play').onclick=async()=>{
  tableRotated:()=>innerHeight>=innerWidth,tablePixels,
  onRuntimeInitialized:()=>step(5,'正在绘制游戏画面'),
  postMainLoop:()=>{
-   if(++frames===3){args.postMainLoop=null;requestAnimationFrame(finishOpening)}
+   if(++frames===3){if(!showFPS)args.postMainLoop=null;requestAnimationFrame(finishOpening)}
+   if(showFPS&&painted)sampleFrame();
  },
  preRun:[function(m){let fs=m||args;
  step(4,profile?'正在载入游戏和模组':'正在载入游戏');
@@ -185,6 +357,7 @@ $('play').onclick=async()=>{
  if(!h.name||h.name.startsWith('/')||h.name.includes('\\')||h.name.split('/').some(t=>t==='.'||t==='..'||!t)||h.name.includes('\0')||/^(dev|proc|sys|home|tmp)\//i.test(h.name))throw Error('文件路径无效');
  if((total+=h.originalSize)>310000000)throw Error('展开数据超出本机限制');return true}});
  for(let [name,bytes] of Object.entries(files)){
+ if(!prefix&&profile)tableAudio.remember(name,bytes);
  let i=name.lastIndexOf('/'),path=prefix+name.slice(0,i+1);if(path)fs.FS_createPath('/',path,true,true);
  fs.FS_createDataFile('/'+path,name.slice(i+1),overlay.apply(name,bytes),true,false,true)
  }}
@@ -228,8 +401,8 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.4.1'))return false;
-    const cache=await caches.open('local-player-7.4.1');
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.5'))return false;
+    const cache=await caches.open('local-player-7.5');
     const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }

@@ -104,6 +104,182 @@ do
     end
 end
 `;
+ // The single-threaded WebAssembly build cannot run the audio worker.
+ // Forward the user's local playback requests, never file contents.
+ const mixer=`
+function __pocketMixer()
+    local channel={}
+    local last,level,pitch,fx
+    local function send(kind,key,vol,rate)
+        if type(key)=="string" and #key<96 and key:match("^[%w_%-]*$") then
+            print("@ptable|"..kind.."|"..key.."|"..(vol or 0).."|"..(rate or 1))
+        end
+    end
+    function channel:push(a)
+        local cfg=a.sound_settings or G.SETTINGS.SOUND or {}
+        local master=G.F_MUTE and 0 or (cfg.volume or 0)*0.0001
+        local effects=master*(cfg.game_sounds_volume or 0)
+        if fx~=effects then fx=effects;send("fx","",fx) end
+        if a.type=="sound" then
+            if effects>0 then send("play",a.sound_code,(a.vol or 1)*(a.state==13 and (a.splash_vol or 1) or 1),a.per) end
+        elseif a.type=="modulate" then
+            local gain=master*(cfg.music_volume or 0)*0.6
+            local rate=math.floor((a.pitch_mod or 1)*70+0.5)*0.01
+            if last~=a.desired_track or level~=gain or pitch~=rate then
+                last,level,pitch=a.desired_track,gain,rate
+                send("track",last or "",gain,rate)
+            end
+        elseif a.type=="stop" or a.type=="kill" then
+            last=nil
+            send("stop","")
+        end
+        return true
+    end
+    function channel:getCount() return 0 end
+    return {channel=channel}
+end
+`;
+ // A small render target for the moving backdrop only. The card, text,
+ // interaction and edition layers always use the selected resolution.
+ const mobileDraw=`
+do
+    local bg,owner,last
+    function __pocketFastFrame()
+        if G.AA_CANVAS or G.CANV_SCALE~=1 or G.recording_mode then return false end
+        local keys=SMODS.ScreenShader.obj_buffer
+        if #keys==0 then return true end
+        return #keys==1 and SMODS.ScreenShaders[keys[1]].shader=='CRT'
+    end
+    function __pocketBackdrop()
+        local lg=love.graphics
+        local w,h=lg.getDimensions()
+        local ratio=math.min(1,720/w,360/h)
+        local bw,bh=math.floor(w*ratio+0.5),math.floor(h*ratio+0.5)
+        if not bg or bg:getWidth()~=bw or bg:getHeight()~=bh then
+            bg=lg.newCanvas(bw,bh)
+            bg:setFilter("linear","linear")
+            last=nil
+        end
+        local now=love.timer.getTime()
+        if not last or now-last>=1/30 or owner~=G.SPLASH_BACK then
+            last=now
+            owner=G.SPLASH_BACK
+            lg.push("all")
+            lg.setCanvas(bg)
+            lg.clear(0,0,0,1)
+            lg.scale(bw/w,bh/h)
+            owner:translate_container()
+            owner:draw()
+            lg.pop()
+        end
+        lg.push("all")
+        lg.setShader()
+        lg.setColor(1,1,1,1)
+        lg.draw(bg,0,0,0,w/bw,h/bh)
+        lg.pop()
+    end
+end
+`;
+ // Apply these narrowly scoped adjustments only to the authenticated
+ // local profile. Never change the user's imported files or custom mods.
+ function mobileOverlay(name,data,keepCRT){
+    if(!['game.lua','main.lua','engine/controller.lua','engine/moveable.lua','engine/sprite.lua','cardarea.lua','card.lua',
+      'functions/UI_definitions.lua','functions/button_callbacks.lua','functions/common_events.lua'].includes(name))return data;
+    let s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data);
+    const edit=(find,repl,n=1)=>{
+       if((s.match(find)||[]).length!==n)throw Error('手机适配版本不匹配 '+name);
+       s=s.replace(find,repl);
+    };
+    switch(name){
+    case 'main.lua':
+       // SDL can deliver a complete tap between two frames. The game
+       // defers pointer-down until after polling. Defer its matching up
+       // as well, without reordering releases belonging to older drags.
+       edit(/local _n,_a,_b,_c,_d,_e,_f,touched\b/g,'$&,pocketRelease');
+       edit(/elseif name == 'mousepressed' then/g,`elseif name=='mousereleased' and _n and c==1 and _c==1 then
+                    pocketRelease={x=a,y=b}
+                $&
+                    pocketRelease=nil`);
+       edit(/love\.handlers\['mousepressed'\]\(_a,_b,_c,touched\)/g,`$&
+                if pocketRelease and G.CONTROLLER.L_cursor_queue then
+                    G.CONTROLLER.L_cursor_queue.pocketRelease=pocketRelease
+                end`);
+       break;
+    case 'engine/controller.lua':
+       edit(/self:L_cursor_press\(self\.L_cursor_queue\.x, self\.L_cursor_queue\.y\)/g,`$&
+        local up=self.L_cursor_queue.pocketRelease
+        if up and self.is_cursor_down then self:L_cursor_release(up.x,up.y) end`);
+       break;
+    case 'functions/UI_definitions.lua':
+       edit(/function create_option_cycle\(args\)/g,`$&
+  if args and args.opt_callback=='change_gamespeed' then
+    args.options={0.5,1,2,4,8,16}
+    args.current_option=2
+    for i,value in ipairs(args.options) do
+      if value==G.SETTINGS.GAMESPEED then args.current_option=i;break end
+    end
+  end`);
+       break;
+    case 'functions/button_callbacks.lua':
+       edit(/G\.SETTINGS\.GAMESPEED = args\.to_val/g,`$&
+  if G.SPAWNER then G.SPAWNER.run_speed=nil end
+  G:save_settings()
+  if G.FILE_HANDLER then G.FILE_HANDLER.force=true end`);
+       break;
+    case 'functions/common_events.lua':
+       edit(/function update_canvas_juice\(dt\)/g,`$&
+    if G.SETTINGS and not G.SETTINGS.pocket_quiet_v1 then
+        G.SETTINGS.screenshake=0
+        G.SETTINGS.pocket_quiet_v1=true
+    end`);
+       break;
+    case 'cardarea.lua':
+       // Remove idle bobbing only. The fan, selection height, rank order,
+       // drag targets and animation clock remain the game's own.
+       edit(/\(G\.SETTINGS\.reduced_motion and 0 or 1\)\*0\.\d+\*math\.sin\([^()]*G\.TIMERS\.REAL[^()]*\)/g,'0',11);
+       edit(/15\*G\.real_dt/g,'math.min(1,15*G.real_dt)',2);
+       break;
+    case 'card.lua':
+       edit(/local tilt_factor = 0\.3\b/g,'local tilt_factor = 0.07');
+       edit(/elseif self\.ambient_tilt then[\s\S]*?self\.tilt_var\.amt = self\.ambient_tilt[^\n]*/g,'else self.tilt_var.amt=0');
+       break;
+    case 'engine/moveable.lua':
+       // A long frame must not flip a spring from one side of the target
+       // to the other. Only bound the visual integrator, never gameplay dt.
+       edit(/\*35\*dt\b/g,'*math.min(0.90,35*dt)',2);
+       edit(/0\.015\*vel\.x\/dt\b/g,'math.max(-0.14,math.min(0.14,0.006*vel.x/math.max(dt,0.001)))');
+       break;
+    case 'engine/sprite.lua':
+       // An inactive stock dissolve pass reduces to a plain sprite. Leave
+       // custom shaders, live dissolves, hover, and relative draws alone.
+       edit(/if custom_shader then/g,`local plain = (_shader==nil or _shader=='dissolve')
+          and not (custom_shader or other_obj or _send or self.shader_tab or self.video)
+          and not (SMODS.Shader.obj_table.dissolve or G.BRUTE_OVERLAY)
+          and math.abs(_draw_major.dissolve or 0)<0.001
+          and (_no_tilt or (_shadow_height and not tilt_shadow)
+             or not (_draw_major.touch_collide_tilt and _draw_major.states.collide.is))
+    if plain then
+        self:draw_self(_shadow_height and __pocketShadow or G.C.WHITE)
+    else
+    $&`);
+       edit(/(love\.graphics\.setShader\(\)\s*)(if _shadow_height then)/g,'$1end\n    $2');
+       break;
+    case 'game.lua':
+       edit(/self\.SOUND_MANAGER = \{[\s\S]*?self\.SOUND_MANAGER\.thread:start\(1\)/g,'self.SOUND_MANAGER=__pocketMixer()');
+       if(!keepCRT){
+          // Bypass redundant full-size copies only with no custom screen
+          // pass. Per-card shaders still run at native pixel density.
+          edit(/love\.graphics\.setCanvas\{self\.CANVAS, depthstencil = SMODS\.stencil_canvas\}/g,
+            'local pocketDirect=__pocketFastFrame()\n    if pocketDirect then love.graphics.setCanvas() else $& end');
+          edit(/G\.SPLASH_BACK:translate_container\(\)\s*G\.SPLASH_BACK:draw\(\)/g,
+            'if pocketDirect then __pocketBackdrop() else $& end');
+          edit(/love\.graphics\.setCanvas\(G\.AA_CANVAS\)/g,'if not pocketDirect then\n    $&');
+          edit(/timer_checkpoint\('canvas', 'draw'\)/g,'end\n    $&');
+       }
+       break;
+    }
+    return fflate.strToU8(s);
+ }
  // Skip only the final CRT pass for this session. Keep the user's settings,
  // other shaders and the original local profile intact.
  const clearScreen=`
@@ -122,7 +298,7 @@ end`;
     if(!profile)return {include:name=>name.startsWith('Mods/'),apply:(name,bytes)=>bytes,check(){}};
     const seen=new Set(), allowed=new Set(profile.include);
     const include=name=>name.startsWith('Mods/')&&allowed.has(name.split('/')[1]);
-    function apply(name,bytes){return boundRetries(name,overlay(name,bytes))}
+    function apply(name,bytes){return mobileOverlay(name,boundRetries(name,overlay(name,bytes)),keepCRT)}
     function overlay(name,bytes){
        if(!Object.hasOwn(profile.patches,name))return bytes;
        if(seen.has(name))throw Error('重复模块 '+name);
@@ -137,9 +313,9 @@ end`;
        }
        while(cursor<lines.length)output.push(lines[cursor++]);
        if(name==='main.lua'){
-         output.unshift(webSeeds,poolGuard,profile.boot);
+         output.unshift(webSeeds,poolGuard,mixer,'__pocketShadow={0,0,0,0.3}',profile.boot);
          output.push(profile.after,shopCheckpoint);
-         if(!keepCRT)output.push(clearScreen);
+         if(!keepCRT)output.push(mobileDraw,clearScreen);
        }
        return fflate.strToU8(output.join('\n'));
     }
