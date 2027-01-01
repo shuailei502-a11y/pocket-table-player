@@ -8,11 +8,14 @@ const tableAudio=(()=>{
  let ac,effects,music,stream,codec,loading,watch,release,oldSession;
  let gaming=false,issue='',requested='',rate=1,level=0,fx=1,position=0;
  let blocked=false,softFX=false,voiceEpoch=0,probeCount=0,feedback='',feedbackTimer;
+ let sleeping=false,exiting=false,revision=0,lastClock=0,lastCheck=0,lastGesture=-Infinity;
+ let attempted=false,fxIssue=false;
+ const awake=()=>!sleeping&&!exiting&&!document.hidden;
  function show(){
   const ready=ac?.state==='running'&&!blocked;
-  retry.hidden=!gaming||document.hidden;
-  retry.textContent=issue||blocked?'重试':!ready?'开声':feedback||(!fx&&!level?'静音':'🔊︎');
-  retry.title=issue||(!fx&&!level?'游戏已静音，请在游戏设置内调整':'点按重建声音并试音');
+  retry.hidden=!gaming||!awake();
+  retry.textContent=issue||fxIssue||blocked?'重试':!ready?'开声':feedback||(!fx&&!level?'静音':'🔊︎');
+  retry.title=issue||(fxIssue?'音效解码失败，点按重试':!fx&&!level?'游戏已静音，请在游戏设置内调整':'点按重建声音并试音');
   retry.setAttribute('aria-label',retry.title);
   if(!gaming&&statusText){
    statusText.textContent=issue||(blocked?'播放受限，请再点试音':ready?'已发送测试音，没听见可点重试':'等待声音授权');
@@ -58,7 +61,8 @@ const tableAudio=(()=>{
   }
  }
  function queueNext(s){
-  if(s!==stream||document.hidden||ac.state!=='running')return;
+  if(s!==stream)return;
+  if(!awake()||ac.state!=='running'){stopTrack(true);return}
   try{
    const ahead=s.next-ac.currentTime;
    if(ahead<.85&&s.queue.size<5){
@@ -81,49 +85,78 @@ const tableAudio=(()=>{
   }catch{stopTrack(false);fault('音乐解码失败，点按重试')}
  }
  function playTrack(){
-  if(!ac||!music||!requested||!level||document.hidden||ac.state!=='running'||blocked)return;
+  if(!ac||!music||!requested||!level||!awake()||ac.state!=='running'||blocked)return;
   if(stream||issue||!files.has(requested))return;
   const s=stream={key:requested,next:0,queue:new Set()};
   decoder().then(()=>queueNext(s)).catch(()=>{
    if(stream===s){stopTrack(false);fault('本地解码器未就绪，点按重试')}
   });
  }
- function resume(){
-  if(!ac||document.hidden)return;
+ // WebKit can report "running" while the audio clock is stopped. Check
+ // the clock off the render loop, including after long background pauses.
+ function tickClock(){
+  lastClock=ac.currentTime;lastCheck=performance.now();
+ }
+ function stalled(){
+  return performance.now()-lastCheck>=850&&ac.currentTime-lastClock<.025;
+ }
+ function checkAudio(){
+  if(!ac||!awake())return;
   const ctx=ac;
-  session(true);
+  if(performance.now()-lastCheck<850)return;
+  const stopped=ctx.state!=='running'||stalled();
+  tickClock();
+  if(!stopped){
+   attempted=false;
+   if(blocked){blocked=false;show()}
+   // Also revive a decoder whose timer ran before statechange arrived.
+   if(stream&&stream.next>0&&stream.next<ctx.currentTime-.75)stopTrack(true);
+   if(!stream)playTrack();
+   return;
+  }
+  if(!blocked){blocked=true;show()}
+  if(attempted||ctx.state==='closed'||ctx.state==='interrupted')return;
+  attempted=true;
+  // Try one reset per interruption. No repeated context creation, and no
+  // resumption in the background. The next real gesture can rebuild it.
+  if(ctx.state!=='running'){resume();return}
+  const ticket=++revision;
+  stopTrack(true);stopEffects();
+  try{Promise.resolve(ctx.suspend()).then(()=>{
+   if(ticket===revision&&ac===ctx&&awake())resume();
+  },()=>{})}catch{}
+ }
+ function resume(){
+  if(!ac||!awake())return;
+  const ctx=ac,ticket=++revision;
+  session(true);tickClock();
+  if(!watch)watch=setInterval(checkAudio,1000);
   if(ctx.state!=='running'){
-   try{
-    Promise.resolve(ctx.resume()).then(()=>{
-     if(ac===ctx&&ctx.state==='running'){blocked=false;show();playTrack()}
-    },()=>{if(ac===ctx){blocked=true;show()}});
-   }catch{blocked=true}
+   const settle=()=>{
+    if(ticket!==revision||ac!==ctx||!awake())return;
+    blocked=ctx.state!=='running';show();
+    if(!blocked)playTrack();
+   };
+   try{Promise.resolve(ctx.resume()).then(settle,settle)}catch{settle()}
   }else playTrack();
-  const before=ctx.currentTime;
-  clearTimeout(watch);
-  watch=setTimeout(()=>{
-   if(ctx!==ac||document.hidden)return;
-   blocked=ctx.state!=='running'||ctx.currentTime-before<.025;
-   show();if(!blocked)playTrack();
-  },1100);
   show();
  }
  function dispose(){
-  clearTimeout(watch);clearTimeout(release);
+  revision++;clearInterval(watch);watch=null;clearTimeout(release);
   stopTrack(true);stopEffects();cache.clear();
   const old=ac;ac=music=effects=null;
   if(old){
    old.onstatechange=null;
-   try{old.close().catch(()=>{})}catch{}
+   try{return Promise.resolve(old.close()).catch(()=>{})}catch{}
   }
  }
  function unlock(force,probe){
   // Called synchronously by a real start/test/retry gesture, before any
   // awaits, fullscreen requests or IndexedDB work.
-  if(document.hidden)return;
+  if(!awake())return;
   clearTimeout(release);
-  if(force||ac?.state==='closed')dispose();
-  issue='';blocked=false;
+  if(force||ac?.state==='closed'||blocked||(ac&&stalled()))dispose();
+  issue='';blocked=false;fxIssue=false;attempted=false;
   const Ctx=[window.AudioContext,window.webkitAudioContext].find(C=>C&&C.name!=='SilentContext');
   if(!Ctx){fault('当前浏览器没有 Web Audio');return}
   session(true);
@@ -133,9 +166,11 @@ const tableAudio=(()=>{
     effects=ac.createGain();music=ac.createGain();
     effects.gain.value=fx;music.gain.value=level;
     effects.connect(ac.destination);music.connect(ac.destination);
+    const ctx=ac;
     ac.onstatechange=()=>{
-     if(ac?.state==='running'){blocked=false;playTrack()}
-     else if(stream)stopTrack(true);
+     if(ctx!==ac||!awake())return;
+     if(ctx.state==='running'){blocked=false;playTrack()}
+     else{stopTrack(true);stopEffects();if(ctx.state==='closed')blocked=true}
      show();
     };
    }
@@ -182,7 +217,7 @@ const tableAudio=(()=>{
  }
  function playEffect(key,vol,speed){
   const data=files.get(key);
-  if(!ac||!effects||!data||data.byteLength>2*1024*1024||document.hidden||!(vol>0)||!fx||blocked)return;
+  if(!ac||!effects||!data||data.byteLength>2*1024*1024||!awake()||!(vol>0)||!fx||blocked)return;
   const ctx=ac,epoch=voiceEpoch;
   if(!cache.has(key)){
    if(cache.size>=24)cache.delete(cache.keys().next().value);
@@ -190,7 +225,7 @@ const tableAudio=(()=>{
   }
   const at=performance.now(),pending=cache.get(key);
   pending.then(buffer=>{
-   if(epoch!==voiceEpoch||document.hidden||performance.now()-at>460||ctx.state!=='running'||!fx)return;
+   if(epoch!==voiceEpoch||!awake()||performance.now()-at>460||ctx.state!=='running'||!fx)return;
    if(voices.size>=18){const oldest=voices.values().next().value;oldest.stop();voices.delete(oldest)}
    const v=ctx.createBufferSource(),gain=ctx.createGain();
    v.buffer=buffer;v.playbackRate.value=speed;gain.gain.value=vol;
@@ -199,20 +234,23 @@ const tableAudio=(()=>{
    v.start();
   }).catch(()=>{
    if(cache.get(key)===pending)cache.delete(key);
-   if(ctx===ac&&epoch===voiceEpoch)fault('音效解码失败，点按重试');
+   if(ctx===ac&&epoch===voiceEpoch){fxIssue=true;show()}
   });
  }
  function message(s){
+  if(exiting)return;
   const [,type,key,v,r]=s.split('|'),vol=clamp(v,2),speed=Math.max(.25,clamp(r,4));
   if(type==='fx'){
    fx=vol;if(effects)effects.gain.setTargetAtTime(fx,ac.currentTime,.01);
-   if(!vol)stopEffects();return;
+   if(!vol)stopEffects();show();return;
   }
   if(type==='play'){playEffect(key,vol,speed);return}
   if(type==='stop'){requested='';stopTrack(false);stopEffects();return}
   if(type!=='track')return;
   if(key!==requested||!vol)stopTrack(!!key);
+  const changed=!!level!==!!vol;
   requested=key;level=vol;rate=speed;
+  if(changed)show();
   if(music)music.gain.setTargetAtTime(level,ac.currentTime,.025);
   playTrack();
  }
@@ -224,21 +262,48 @@ const tableAudio=(()=>{
   feedbackTimer=setTimeout(()=>{feedback='';show()},950);
  };
  function gesture(e){
-  if(!gaming||!ac||ac.state==='running'||e.target===retry||document.hidden)return;
-  resume();
+  if(!gaming||!awake()||e.target===retry||e.target===$('back'))return;
+  if(ac&&ac.state==='running'&&!blocked&&!stalled())return;
+  const now=performance.now();
+  if(now-lastGesture<300)return;
+  lastGesture=now;
+  if(!ac||ac.state==='closed'||blocked||stalled())unlock(true,false);
+  else resume();
  }
  for(const e of ['touchend','pointerup','keydown'])document.addEventListener(e,gesture,{capture:true,passive:true});
  function pause(){
+  if(sleeping||exiting)return;
+  sleeping=true;revision++;clearInterval(watch);watch=null;
   if(!ac)return;
   stopTrack(true);stopEffects();
-  try{ac.suspend().catch(()=>{})}catch{}
+  const ctx=ac;
+  try{Promise.resolve(ctx.suspend()).then(()=>{
+   // The background suspend can finish after the foreground resume.
+   if(ac===ctx&&gaming&&awake()&&ctx.state==='suspended')resume();
+  },()=>{})}catch{}
   session(false);show();
  }
- function back(){if(gaming&&ac&&!document.hidden)resume()}
+ function back(){
+  if(exiting||document.hidden)return;
+  const wasSleeping=sleeping;sleeping=false;
+  if(!gaming)return;
+  if(!ac||ac.state==='closed'){blocked=true;show();return}
+  if(wasSleeping){attempted=false;resume()}
+  else checkAudio();
+ }
+ function close(){
+  if(exiting)return;
+  exiting=true;gaming=false;
+  clearTimeout(feedbackTimer);
+  const finished=dispose();
+  session(false);show();
+  return finished;
+ }
  document.addEventListener('visibilitychange',()=>document.hidden?pause():back());
- window.addEventListener('pagehide',pause);
+ window.addEventListener('pagehide',e=>e.persisted?pause():close());
  window.addEventListener('pageshow',back);
- return {open(){gaming=true;unlock(false,false)},remember,message};
+ window.addEventListener('focus',back);
+ return {open(){gaming=true;unlock(!!ac&&ac.state!=='running',false)},remember,message,close};
 })();
 // Safari exposes a native switch tap on supported iPhones, but no
 // vibration motor API. Run only once per direct finger tap, never on drag.
@@ -447,8 +512,21 @@ function failed(err){
  $('back').hidden=true;
  log(err);
 }
-$('return').onclick=()=>location.reload();
-$('back').onclick=()=>location.reload();
+let closingPlayer=false;
+async function returnToLibrary(runtime){
+ if(closingPlayer)return;
+ closingPlayer=true;
+ try{
+  runtime?.pauseMainLoop?.();
+  // A suspended context still belongs to this page. Release both mixers
+  // before navigating so they cannot interrupt the next launch on iOS.
+  await Promise.race([
+   Promise.allSettled([tableAudio.close(),runtime?.closeGameAudio?.()]),
+   new Promise(resolve=>setTimeout(resolve,450))
+  ]);
+ }finally{location.reload()}
+}
+$('return').onclick=$('back').onclick=()=>returnToLibrary();
 window.addEventListener('error',e=>{if(started)failed(e.message)});
 window.addEventListener('unhandledrejection',e=>{if(started&&!painted)failed(e.reason)});
 $('canvas').addEventListener('webglcontextlost',()=>{if(started)failed('图形资源已中断。请返回游戏库，选择均衡或流畅后重试。')});
@@ -537,7 +615,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)sync()});
 $('back').onclick=async()=>{
  if(leaving)return;
  leaving=true;$('back').textContent='保存中';
- if(await sync()){clearInterval(schedule);location.reload();return}
+ if(await sync()){clearInterval(schedule);await returnToLibrary(module);return}
  $('back').textContent='重试';$('back').title='保存失败，轻点重试';leaving=false
 };
  }catch(e){failed(e)}
@@ -546,8 +624,8 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6'))return false;
-    const cache=await caches.open('local-player-7.6');
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6.1'))return false;
+    const cache=await caches.open('local-player-7.6.1');
     const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }

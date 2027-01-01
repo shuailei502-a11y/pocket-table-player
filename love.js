@@ -51,6 +51,53 @@ FS.syncfs(true,function(err){
   return;
  }
  Module.persistLocal=function(cb){FS.syncfs(false,cb)};
+ // Only manage output contexts owned by this player. Some local add-ons
+ // use the native OpenAL mixer in addition to the browser music mixer.
+ if(Module.tablePixels){
+  const pausedOutputs=new Set();
+  let closingOutputs=false,hiddenOutputs=false;
+  function outputs(){
+   const set=new Set();
+   if(typeof AL!=='undefined'&&AL.contexts)for(const c of Object.values(AL.contexts)){
+    if(c.audioCtx)set.add(c.audioCtx);
+   }
+   if(typeof SDL2!=='undefined'&&SDL2.audioContext)set.add(SDL2.audioContext);
+   return set;
+  }
+  function wakeOutput(c){
+   if(closingOutputs||hiddenOutputs||document.hidden||!pausedOutputs.has(c))return;
+   if(c.state==='closed'){pausedOutputs.delete(c);return}
+   try{Promise.resolve(c.resume()).then(()=>{
+    if(!hiddenOutputs&&c.state==='running')pausedOutputs.delete(c);
+   },()=>{})}catch{}
+  }
+  function hideOutputs(){
+   if(hiddenOutputs||closingOutputs)return;
+   hiddenOutputs=true;
+   for(const c of outputs())if(c.state==='running'){
+    pausedOutputs.add(c);
+    try{Promise.resolve(c.suspend()).then(()=>{
+     if(!hiddenOutputs&&c.state==='suspended'){pausedOutputs.add(c);wakeOutput(c)}
+    },()=>{})}catch{}
+   }
+  }
+  function showOutputs(){
+   if(document.hidden||closingOutputs)return;
+   hiddenOutputs=false;
+   for(const c of pausedOutputs)wakeOutput(c);
+  }
+  Module.closeGameAudio=function(){
+   if(closingOutputs)return;
+   closingOutputs=true;pausedOutputs.clear();
+   return Promise.allSettled(Array.from(outputs(),async c=>{
+    if(c.state!=='closed')await c.close();
+   }));
+  };
+  document.addEventListener('visibilitychange',()=>document.hidden?hideOutputs():showOutputs());
+  window.addEventListener('pagehide',e=>e.persisted?hideOutputs():Module.closeGameAudio());
+  window.addEventListener('pageshow',showOutputs);
+  document.addEventListener('pointerup',()=>{if(pausedOutputs.size&&!hiddenOutputs)showOutputs()},{passive:true});
+ }
  window.addEventListener("beforeunload",function(){FS.syncfs(false,function(err){if(err)Module.printErr(err)})});
  Module.removeRunDependency("IDBFS_sync");
 })}
