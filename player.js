@@ -376,7 +376,7 @@ function fitTable(){
 }
 function tablePixels(level=quality){
  const {long:w,short:h}=viewport();
- const ratio=Math.min(Math.max(1,devicePixelRatio||1),level===4?1.5:level,4096/w,Math.sqrt(4000000/(w*h)));
+ const ratio=Math.min(Math.max(1,devicePixelRatio||1),level===4?1.75:level,4096/w,Math.sqrt(4000000/(w*h)));
  return [Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio))];
 }
 function qualityView(){
@@ -627,8 +627,8 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6.5'))return false;
-    const cache=await caches.open('local-player-7.6.5');
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.7'))return false;
+    const cache=await caches.open('local-player-7.7');
     const all=['./','./index.html','./player.js','./keyboard.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }
