@@ -88,6 +88,22 @@ end
     }
     return fflate.strToU8(next);
  }
+ // IDB sync can only see checkpoints that have reached the virtual disk.
+ // Dispatch an existing, completed shop checkpoint on the next update,
+ // without taking snapshots during transitions or inventing save data.
+ const shopCheckpoint=`
+do
+    local previousUpdate=love.update
+    love.update=function(...)
+        if G and G.STATES and G.STATE==G.STATES.SHOP and G.STATE_COMPLETE
+            and G.FILE_HANDLER and G.FILE_HANDLER.run and G.FILE_HANDLER.update_queued
+            and G.ARGS and G.ARGS.save_run and G.ARGS.save_run.STATE==G.STATES.SHOP then
+            G.FILE_HANDLER.force=true
+        end
+        return previousUpdate(...)
+    end
+end
+`;
  // Skip only the final CRT pass for this session. Keep the user's settings,
  // other shaders and the original local profile intact.
  const clearScreen=`
@@ -122,7 +138,7 @@ end`;
        while(cursor<lines.length)output.push(lines[cursor++]);
        if(name==='main.lua'){
          output.unshift(webSeeds,poolGuard,profile.boot);
-         output.push(profile.after);
+         output.push(profile.after,shopCheckpoint);
          if(!keepCRT)output.push(clearScreen);
        }
        return fflate.strToU8(output.join('\n'));
