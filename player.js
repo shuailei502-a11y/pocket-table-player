@@ -109,7 +109,7 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  info.textContent='正在准备离线组件…';
  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{
     if(!navigator.serviceWorker.controller)await new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});setTimeout(resolve,2100)});
-    const cache=await caches.open('local-player-7');
+    const cache=await caches.open('local-player-7.1');
     const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js'];
     const ok=navigator.serviceWorker.controller&&(await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
     info.textContent=ok?'已准备好离线启动':'离线缓存未完成，请联网刷新';

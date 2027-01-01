@@ -1,7 +1,7 @@
 // Local-only, versioned add-on overlays. No game data is bundled in this site.
 (() => {
  'use strict';
- const trusted=['c3c6354686248bd54711b5a6511c9116ce76991aab0339b076dc1e795556846c'];
+ const trusted=['1a19c69f25e4ef600b0d6ed26ccdfdcdd99ba7cd904c1a449cd45e50d764c6ef'];
  async function sha(data){
     if(!globalThis.crypto?.subtle)throw Error('请在 HTTPS 网址中导入适配文件');
     const h=await crypto.subtle.digest('SHA-256',data);
