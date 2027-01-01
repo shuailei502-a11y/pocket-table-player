@@ -123,9 +123,22 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
  :root{--gap:8px;--pad:11px}.art{height:59px}.buttons button,.actions button{min-height:38px}
  #mods{height:75px}.row{min-height:49px}.title{min-height:31px}.switch{min-height:31px}
 }
+#editor{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:calc(max(env(safe-area-inset-top),10px) + var(--top,0px)) max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));background:#03121088}
+#edit-box{width:min(100%,600px);display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px;background:#1e3b40;color:var(--gold);padding:10px;border:2px solid #081e23;border-radius:12px;box-shadow:inset 0 2px #6a9288,0 4px #04161c}
+#edit-title{font-size:14px;white-space:nowrap}
+#edit-value{box-sizing:border-box;color:var(--paper);background:#0c252b;border:2px solid #4d7572;border-radius:7px;width:100%;min-width:0;height:44px;padding:0 10px;outline:0;font:500 18px/1.2 system-ui;user-select:text;-webkit-user-select:text;touch-action:manipulation;caret-color:#ffdc87}
+#edit-title:after{content:"轻点输入";display:block;color:var(--muted);font-size:11px;font-weight:500}@media(max-width:530px){#edit-title:after{display:inline;margin-left:10px}}#edit-value:focus{border-color:var(--gold)}
+#edit-box button{font-size:15px;min-height:44px;padding:0 14px;width:auto;white-space:nowrap}
+#edit-note{grid-column:1/-1;font-size:13px;color:#ffdc87}
+@media(max-width:530px){#edit-title{grid-column:1/-1}#edit-box{grid-template-columns:minmax(0,1fr) auto auto;padding:9px}#edit-box button{padding:0 10px}}
 </style>
 </head>
 <body>
+<div id="editor" hidden role="dialog" aria-modal="true" aria-labelledby="edit-title"><div id="edit-box">
+<label id="edit-title" for="edit-value">输入文字</label>
+<input type="text" id="edit-value" autocorrect="off" spellcheck="false" autocomplete="off" aria-describedby="edit-note">
+<button type="button" class="alt" id="edit-cancel">取消</button><button type="button" id="edit-ok">确定</button>
+<div id="edit-note" hidden role="status"></div></div></div>
 <div id="table">
 <canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
 <div class="game-tools" role="group" aria-label="牌桌控制">
@@ -144,7 +157,7 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
 </div>
 <main id="home">
  <div class="shelf">
- <header><h1>掌上牌桌</h1><span id="version">v7.6.1</span><div id="install" role="status">仅存本机</div></header>
+ <header><h1>掌上牌桌</h1><span id="version">v7.6.2</span><div id="install" role="status">仅存本机</div></header>
  <div class="columns">
  <section class="panel left" aria-label="本地游戏">
  <svg class="art" viewBox="0 0 136 64" shape-rendering="crispEdges" aria-hidden="true">
@@ -207,7 +220,7 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px #0
  </div>
  </div>
 </main>
-<script src="fflate.js"></script><script src="love.js"></script><script src="compat.js"></script><script src="addons.js"></script><script src="modprofile.js"></script><script src="library-ui.js"></script><script src="player.js"></script>
+<script src="fflate.js"></script><script src="love.js"></script><script src="compat.js"></script><script src="addons.js"></script><script src="modprofile.js"></script><script src="library-ui.js"></script><script src="keyboard.js"></script><script src="player.js"></script>
 </body>
 </html>
 

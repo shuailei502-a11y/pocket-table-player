@@ -450,6 +450,7 @@ function finishOpening(){
  $('fps').hidden=!showFPS;
 }
 const log=s=>{
+ if(typeof s==='string'&&s.startsWith('@pkey|')){PocketKeyboard.receive(s);return}
  if(typeof s==='string'&&s.startsWith('@ptable|')){
   try{tableAudio.message(s)}catch(e){console.warn('音频事件未完成',e.name)}
   return;
@@ -582,7 +583,8 @@ $('play').onclick=async()=>{
  for(let [name,bytes] of Object.entries(files)){
  if(!prefix&&profile)tableAudio.remember(name,bytes);
  let i=name.lastIndexOf('/'),path=prefix+name.slice(0,i+1);if(path)fs.FS_createPath('/',path,true,true);
- fs.FS_createDataFile('/'+path,name.slice(i+1),overlay.apply(name,bytes),true,false,true)
+ const patched=overlay.apply(name,bytes);
+ fs.FS_createDataFile('/'+path,name.slice(i+1),library.isPack?PocketKeyboard.apply(name,patched):patched,true,false,true)
  }}
  // Some fused LÖVE bundles retain offsets relative to the original container.
  let v=new DataView(game.buffer,game.byteOffset,game.byteLength),e=game.length-22;
@@ -597,6 +599,7 @@ $('play').onclick=async()=>{
     }
   }
  }
+ if(library.isPack)PocketKeyboard.mount(fs);
  mount(game,'',()=>true);try{fs.FS_createDataFile('/','bit.lua',fflate.strToU8(luaBits),true,false,true)}catch{}
  if(library.isPack)mount(data,'',overlay.include);
  overlay.check();
@@ -624,9 +627,9 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6.1'))return false;
-    const cache=await caches.open('local-player-7.6.1');
-    const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.6.2'))return false;
+    const cache=await caches.open('local-player-7.6.2');
+    const all=['./','./index.html','./player.js','./keyboard.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js','./vorbis.js','./vorbis.LICENSE.txt'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }
  (async()=>{
