@@ -13,7 +13,21 @@
     if(obj.type!=='LocalLoveProfile1')throw Error('无法读取适配文件');
     return obj;
  }
- function patcher(profile){
+ // Skip only the final CRT pass for this session. Keep the user's settings,
+ // other shaders and the original local profile intact.
+ const clearScreen=`
+do
+    local graphics = love.graphics
+    local original = graphics.setShader
+    graphics.setShader = function(...)
+        local shader = ...
+        if shader and G and G.SHADERS and shader == G.SHADERS.CRT then
+            return original()
+        end
+        return original(...)
+    end
+end`;
+ function patcher(profile,{keepCRT=true}={}){
     if(!profile)return {include:name=>name.startsWith('Mods/'),apply:(name,bytes)=>bytes,check(){}};
     const seen=new Set(), allowed=new Set(profile.include);
     const include=name=>name.startsWith('Mods/')&&allowed.has(name.split('/')[1]);
@@ -30,7 +44,11 @@
           cursor=end;
        }
        while(cursor<lines.length)output.push(lines[cursor++]);
-       if(name==='main.lua'){output.unshift(profile.boot);output.push(profile.after)}
+       if(name==='main.lua'){
+         output.unshift(profile.boot);
+         output.push(profile.after);
+         if(!keepCRT)output.push(clearScreen);
+       }
        return fflate.strToU8(output.join('\n'));
     }
     function check(){if(seen.size!==Object.keys(profile.patches).length)throw Error('适配文件与本地模块不完整')}

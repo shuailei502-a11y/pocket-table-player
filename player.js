@@ -1,6 +1,72 @@
 const $=id=>document.getElementById(id);
 let db,library,started=false,persisted=false;
 let failedOnce=false,painted=false,watchdog;
+// Only the framebuffer scales. The page, safe areas and pointer coordinates
+// stay in CSS pixels. Bound the cost on tablets and other oversized displays.
+const qualityButtons=Array.from(document.querySelectorAll('[data-quality]'));
+let quality=3,keepCRT=false;
+try{
+ const saved=Number(localStorage.getItem('LocalArcade.quality'));
+ if([1,2,3].includes(saved))quality=saved;
+ keepCRT=localStorage.getItem('LocalArcade.crt')==='1';
+}catch{}
+function viewport(){
+ const vertical=innerHeight>=innerWidth;
+ const edge=!!(navigator.standalone||document.fullscreenElement||
+    matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches);
+ const long=Math.max(1,innerWidth,innerHeight),short=Math.max(1,Math.min(innerWidth,innerHeight));
+ // Some installed WebKit views report one status-bar inset less than the
+ // area actually painted. Only extend a near-fullscreen, unzoomed window.
+ // Never size an ordinary browser tab or a split view to the whole screen.
+ const full=Math.max(screen.width,screen.height),across=Math.min(screen.width,screen.height);
+ const match=edge&&Math.abs((window.visualViewport?.scale||1)-1)<0.02&&
+    full>=long&&across>=short&&full-long<=Math.min(100,0.13*full)&&across-short<=Math.min(80,0.16*across);
+ return {vertical,edge,long:match?full:long,short:match?across:short,end:match?full-long:0};
+}
+function fitTable(){
+ const v=viewport(),r=document.documentElement;
+ r.toggleAttribute('data-portrait',v.vertical);
+ r.toggleAttribute('data-edge',v.edge);
+ for(const [key,value] of Object.entries({
+   long:v.long,short:v.short,'view-w':v.vertical?v.short:v.long,
+   'view-h':v.vertical?v.long:v.short,'end-gap':v.end
+ }))r.style.setProperty('--'+key,value+'px');
+ if(!started)qualityView();
+}
+function tablePixels(level=quality){
+ const {long:w,short:h}=viewport();
+ const ratio=Math.min(Math.max(1,devicePixelRatio||1),level,4096/w,Math.sqrt(4000000/(w*h)));
+ return [Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio))];
+}
+function qualityView(){
+ const pixels=tablePixels().join(' × ');
+ let prior='';
+ for(const b of qualityButtons){
+   const v=tablePixels(Number(b.dataset.quality)).join(' × ');
+   b.hidden=prior===v;
+   b.setAttribute('aria-pressed',String(!b.hidden&&v===pixels));
+   b.title=v;
+   prior=v;
+ }
+ $('definition').textContent=pixels+' · ';
+ $('crt').setAttribute('aria-checked',String(keepCRT));
+}
+for(const b of qualityButtons)b.onclick=()=>{
+ quality=Number(b.dataset.quality);
+ try{localStorage.setItem('LocalArcade.quality',String(quality))}catch{}
+ qualityView();
+};
+$('crt').onclick=()=>{
+ keepCRT=!keepCRT;
+ try{localStorage.setItem('LocalArcade.crt',keepCRT?'1':'0')}catch{}
+ qualityView();
+};
+fitTable();
+for(const type of ['resize','orientationchange','fullscreenchange','pageshow']){
+ addEventListener(type,fitTable);
+}
+window.visualViewport?.addEventListener('resize',fitTable);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)fitTable()});
 const pauseForPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 function step(n,label){
  if(failedOnce||painted)return;
@@ -19,6 +85,7 @@ function ready(x,persist){
  library=x;persisted=persist;$('play').hidden=false;$('pick').textContent='更换文件';$('pick').className='alt';
  $('msg').textContent=x.name+' · '+((x.blob.size||x.blob.byteLength)/1048576).toFixed(1)+' MiB'+(x.profile?' · 已适配':'');
  $('hint').textContent=(persist?'已保存至此浏览器。':'未保存，关闭后需重选。')+(x.profile?'横放手机后启动。':x.mods.length?'如需运行 MOD，请再选择 .mprofile 适配文件。':'请横放手机。');
+ $('crt').hidden=!x.profile;
  LibraryUI.ready(x);
 }
 async function stored(){
@@ -71,7 +138,7 @@ $('return').onclick=()=>location.reload();
 $('back').onclick=()=>location.reload();
 window.addEventListener('error',e=>{if(started)failed(e.message)});
 window.addEventListener('unhandledrejection',e=>{if(started&&!painted)failed(e.reason)});
-$('canvas').addEventListener('webglcontextlost',()=>{if(started)failed('图形资源已中断。请返回游戏库，关闭其他占用较多内存的页面后重试。')});
+$('canvas').addEventListener('webglcontextlost',()=>{if(started)failed('图形资源已中断。请返回游戏库，选择均衡或流畅后重试。')});
 $('play').onclick=async()=>{
  if(started)return;started=true;
  $('home').hidden=true;
@@ -88,8 +155,9 @@ $('play').onclick=async()=>{
  }
  try{
  await pauseForPaint();
+ fitTable();
  const profile=library.profile?await ModProfile.parse(library.profile):null;
- const overlay=ModProfile.patcher(profile);
+ const overlay=ModProfile.patcher(profile,{keepCRT});
  const custom=profile&&LibraryUI.enabled()?await Addons.prepare([...LibraryUI.reservedIds,'ncirc','mjpk']):null;
  step(2,'正在展开本地游戏');
  await pauseForPaint();
@@ -103,7 +171,7 @@ $('play').onclick=async()=>{
  await pauseForPaint();
  let frames=0;
  let args={arguments:['./'],canvas:$('canvas'),INITIAL_MEMORY:134217728,print:log,printErr:log,onAbort:failed,
- tableRotated:()=>innerHeight>=innerWidth,
+ tableRotated:()=>innerHeight>=innerWidth,tablePixels,
  onRuntimeInitialized:()=>step(5,'正在绘制游戏画面'),
  postMainLoop:()=>{
    if(++frames===3){args.postMainLoop=null;requestAnimationFrame(finishOpening)}
@@ -160,8 +228,8 @@ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
  const info=$('install');
  info.textContent='正在准备离线组件…';
  async function cached(){
-    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.2'))return false;
-    const cache=await caches.open('local-player-7.2');
+    if(!navigator.serviceWorker.controller||!(await caches.keys()).includes('local-player-7.3'))return false;
+    const cache=await caches.open('local-player-7.3');
     const all=['./','./index.html','./player.js','./compat.js','./fflate.js','./love.js','./love.wasm','./manifest.webmanifest','./icon.png','./addons.js','./modprofile.js','./library-ui.js'];
     return (await Promise.all(all.map(name=>cache.match(name,{ignoreVary:true})))).every(r=>r&&r.ok);
  }
